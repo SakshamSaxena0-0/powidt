@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Classic: art + title column on top, big controls, quick actions, progress, times. -->
+<!-- Classic: header [art | status / title + like / artist / up next], big controls, utility row (quick actions +
+     format pill), scrubber with clear space above and below, times. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -15,9 +16,12 @@
         android:orientation="vertical"
         android:padding="@dimen/card_padding">
 
+        <!-- Header. The text column is centered on the art's horizontal midline; like sits at the far right,
+             centered on the title. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:baselineAligned="false"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -26,16 +30,24 @@
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
                 android:layout_marginStart="16dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
                 <include layout="@layout/part_status" />
 
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
     <TextView
         android:id="@+id/title"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_weight="1"
         android:ellipsize="end"
         android:fontFamily="sans-serif"
         android:gravity="start"
@@ -50,6 +62,22 @@
         android:textColor="#FFFFFFFF"
         android:textSize="20sp"
         android:textStyle="bold" />
+
+    <ImageView
+        android:id="@+id/btn_favorite"
+        android:layout_width="40dp"
+        android:layout_height="28dp"
+        android:layout_marginStart="2dp"
+        android:layout_marginEnd="-10dp"
+        android:background="@drawable/btn_ripple_32"
+        android:contentDescription="@string/cd_favorite"
+        android:paddingStart="10dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="4dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_heart" />
+                </LinearLayout>
 
     <TextView
         android:id="@+id/artist"
@@ -90,18 +118,30 @@
 
         <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="8dp" />
 
-        <include layout="@layout/part_meta" />
+        <!-- Utility row: quick actions left, format pill right (like lives in the header). -->
+        <LinearLayout
+            android:id="@+id/meta_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <include layout="@layout/part_meta_items" />
+        </LinearLayout>
 
         <include
             layout="@layout/part_progress"
             android:layout_width="match_parent"
             android:layout_height="@dimen/waveform_height"
-            android:layout_marginTop="10dp" />
+            android:layout_marginTop="@dimen/classic_scrub_gap" />
 
         <include
             layout="@layout/part_times"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp" />
+            android:layout_marginStart="@dimen/classic_times_inset"
+            android:layout_marginTop="@dimen/classic_scrub_gap"
+            android:layout_marginEnd="@dimen/classic_times_inset" />
     </LinearLayout>
 </FrameLayout>

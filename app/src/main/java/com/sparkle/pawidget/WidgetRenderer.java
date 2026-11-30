@@ -1,5 +1,6 @@
 package com.sparkle.pawidget;
 
+import android.annotation.TargetApi;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
@@ -41,12 +42,18 @@ final class WidgetRenderer {
             R.id.zone_15, R.id.zone_16, R.id.zone_17, R.id.zone_18, R.id.zone_19,
     };
     private static final String[] FONT_FAMILIES = {null, "sans-serif-condensed", "serif", "monospace"};
+    /** Shuffle / repeat while off: white at 38% (#61FFFFFF). */
+    private static final int TOGGLE_OFF_ALPHA = 0x61;
 
-    /** Per widget: progress steps last pushed, layout in use, which crossfade slot is showing, and for which track. */
+    /** Per widget: progress steps last pushed, and layout in use. */
     private static final Map<Integer, Integer> sLastLit = new HashMap<>();
     private static final Map<Integer, Integer> sLayout = new HashMap<>();
-    private static final Map<Integer, Integer> sSlot = new HashMap<>();
-    private static final Map<Integer, Long> sSlotTrack = new HashMap<>();
+    /** Per widget: the track crossfade (art + card) and the play / pause crossfade. */
+    private static final Map<Integer, FadeState> sTrackFade = new HashMap<>(), sPlayFade = new HashMap<>();
+    /** How long each crossfade runs (its anim duration plus a margin): fade_*_slow and fade_*_fast. */
+    private static final long TRACK_FADE_MS = 700, PLAY_FADE_MS = 340; // play_morph_in/out run 300ms
+    /** Breathing-light tint alpha at each blob's core: ~18% and ~12%. */
+    private static final int AURORA_A_ALPHA = 0x2E, AURORA_B_ALPHA = 0x1F;
 
     private WidgetRenderer() {}
 
@@ -59,6 +66,12 @@ final class WidgetRenderer {
      */
     static final class Size {
         private static final float PAD = 16, MIN_GAP = 8, CONTROL_BOOST = 1.15f;
+        /** Classic: clear space above and below the scrubber, and extra side inset of the times row (dimens.xml). */
+        static final float SCRUB_GAP = 14, TIMES_INSET = 6;
+        /** Narrowest tap box of any icon button. Glyphs keep their size; the extra width becomes side padding. */
+        static final float MIN_TAP = 40;
+        /** Visible space between the like glyph and its neighbor: the title (Classic) or the format pill. */
+        static final float HEART_GAP_CLASSIC = 12, HEART_GAP_ROW = 10;
         private static final boolean SCALABLE = Build.VERSION.SDK_INT >= 31;
 
         final int kind, layoutRes, wDp, hDp, cardW, cardH, waveW, waveH;
@@ -97,7 +110,7 @@ final class WidgetRenderer {
                     wave = 18 * s;
                     artX = 12;
                     artY = (hDp - art) / 2f;
-                    playX = wDp - 12 - (24 * c + 6) - 4 - 24 * c;
+                    playX = wDp - 12 - tapW(24 * c, 3) - 4 - 24 * c;
                     playY = hDp / 2f;
                     break;
                 }
@@ -143,16 +156,18 @@ final class WidgetRenderer {
                     art = 64 * s;
                     wave = Math.max(40, hDp - studioNeed(s, c, t, p));
                     artX = PAD;
-                    artY = PAD + (Math.max(art, columnHeight(t, p, 18, 13, false)) - art) / 2f;
+                    artY = PAD + (Math.max(art, columnHeight(t, p, 18, 13)) - art) / 2f;
                     playX = wDp / 2f;
-                    playY = PAD + Math.max(art, columnHeight(t, p, 18, 13, false)) + 10 + wave + 2 + 26 * 1.2f * t + 6 + 28 * c;
+                    playY = PAD + Math.max(art, columnHeight(t, p, 18, 13)) + 10 + wave + 2 + 26 * 1.2f * t + 6 + 28 * c;
                     break;
                 }
                 default: {
                     layoutRes = R.layout.widget_player;
                     float fit = 0.6f;
                     for (float x = 1.8f; x >= 0.6f; x -= 0.01f) {
-                        if (2 * PAD + 104 * x + 16 + 110 <= wDp && classicNeed(x, ctrl(x, wDp, p), x, p) <= hDp) {
+                        // art + gap + at least 110dp of title + the like button beside it
+                        float header = 104 * x + 16 + 110 + (p.showFavorite ? heartSpan(20 * x, 4, HEART_GAP_CLASSIC) : 0);
+                        if (2 * PAD + header <= wDp && classicNeed(x, ctrl(x, wDp, p), x, p) <= hDp) {
                             fit = x;
                             break;
                         }
@@ -164,8 +179,8 @@ final class WidgetRenderer {
                     t = Math.max(s, tt);
                     art = 104 * s;
                     wave = 28 * s;
-                    float top = Math.max(art, columnHeight(t, p, 20, 14, true));
-                    float rest = hDp - 2 * PAD - top - 56 * c - metaHeight(s, t, p) - bottomHeight(s, t, p);
+                    float top = Math.max(art, classicColumn(t, p));
+                    float rest = hDp - 2 * PAD - top - 56 * c - metaHeight(s, t, p, false) - bottomHeight(s, t, p);
                     float gap = Math.max(MIN_GAP, rest / 2f);
                     artX = PAD;
                     artY = PAD + (top - art) / 2f;
@@ -187,7 +202,7 @@ final class WidgetRenderer {
             cardW = Math.max(1, Math.round(wDp * d));
             cardH = Math.max(1, Math.round(hDp * d));
             float waveWidthDp = kind == WidgetPrefs.LAYOUT_COMPACT
-                    ? wDp - 24 - art - 12 - 6 - (2 * (24 * c + 6) + 48 * c + 8) : wDp - 2 * PAD;
+                    ? wDp - 24 - art - 12 - 6 - (2 * tapW(24 * c, 3) + 48 * c + 8) : wDp - 2 * PAD;
             waveW = Math.max(1, Math.round(waveWidthDp * d));
             waveH = Math.max(1, Math.round(wave * d));
         }
@@ -196,36 +211,73 @@ final class WidgetRenderer {
             return Math.max(0.55f, Math.min(1.8f, v));
         }
 
-        /** Control scale for art scale s: boosted, but the whole row must fit the card width. */
+        /** Control scale for art scale s: boosted, but the whole row of tap boxes (plus 6dp gaps) must fit the card. */
         private static float ctrl(float s, int wDp, WidgetPrefs p) {
             boolean side = p.hasSideButtons();
-            float glyphs = 26 + 56 + 26 + (side ? 22 + 22 : 0);
-            int small = side ? 4 : 2;
             int gaps = (side ? 5 : 3) + 1;
-            float maxByWidth = (wDp - 2 * PAD - small * 6 - gaps * 6) / glyphs;
-            return Math.min(s * CONTROL_BOOST, maxByWidth);
+            float avail = wDp - 2 * PAD - gaps * 6;
+            float c = s * CONTROL_BOOST;
+            while (c > 0.3f && controlsWidth(c, side) > avail) c -= 0.01f;
+            return c;
         }
 
-        private static float columnHeight(float t, WidgetPrefs p, float titleSp, float artistSp, boolean twoLines) {
-            return (p.showStatus ? 11 * 1.2f * t + 5 : 0) + titleSp * 1.2f * t * (twoLines ? 1 : 1)
-                    + (p.showArtist ? 5 + artistSp * 1.2f * t : 0) + (p.showUpNext && twoLines ? 7 + 11.5f * 1.2f * t : 0);
+        /** Transport row width at control scale c: play disc, previous / next, and shuffle / repeat when shown. */
+        private static float controlsWidth(float c, boolean side) {
+            return 56 * c + 2 * tapW(26 * c, 3) + (side ? 2 * tapW(22 * c, 3) : 0);
         }
 
-        private static boolean hasMeta(WidgetPrefs p) {
-            return p.showFormat || p.showFavorite || p.showQuickActions;
+        /** Tap box width for a glyph that wants at least {@code pad} dp each side. */
+        static float tapW(float glyph, float pad) {
+            return Math.max(MIN_TAP, glyph + 2 * pad);
         }
 
-        private static float metaHeight(float s, float t, WidgetPrefs p) {
-            return hasMeta(p) ? Math.max(20 * s + 10, 11 * 1.2f * t + 8 * s) : 0;
+        /** Side padding that keeps a glyph its size inside its tap box. */
+        static float tapPad(float glyph, float pad) {
+            return (tapW(glyph, pad) - glyph) / 2;
         }
 
+        /**
+         * Width the like button takes from its row: {@code gap} of visible space, then the glyph flush with the content
+         * edge (the box's right padding hangs into the card padding; its left padding counts toward the gap).
+         */
+        static float heartSpan(float glyph, float pad, float gap) {
+            return Math.max(gap, tapPad(glyph, pad)) + glyph;
+        }
+
+        /** Studio text column: status, one-line title, artist. */
+        private static float columnHeight(float t, WidgetPrefs p, float titleSp, float artistSp) {
+            return (p.showStatus ? 11 * 1.2f * t + 5 : 0) + titleSp * 1.2f * t + (p.showArtist ? 5 + artistSp * 1.2f * t : 0);
+        }
+
+        /** Classic's like button, beside the title: sized with the text so it stays in proportion to it. */
+        static float classicHeart(float t) {
+            return 20 * t + 8;
+        }
+
+        /** Classic text column: status, title row (title + like button), artist, up next. */
+        private static float classicColumn(float t, WidgetPrefs p) {
+            float titleRow = Math.max(20 * 1.2f * t, p.showFavorite ? classicHeart(t) : 0);
+            return (p.showStatus ? 11 * 1.2f * t + 5 : 0) + titleRow
+                    + (p.showArtist ? 5 + 14 * 1.2f * t : 0) + (p.showUpNext ? 7 + 11.5f * 1.2f * t : 0);
+        }
+
+        /** Whether the utility row has anything to show; the like button only counts where it lives in that row. */
+        private static boolean hasMeta(WidgetPrefs p, boolean heartInRow) {
+            return p.showFormat || (heartInRow && p.showFavorite) || p.showQuickActions;
+        }
+
+        private static float metaHeight(float s, float t, WidgetPrefs p, boolean heartInRow) {
+            return hasMeta(p, heartInRow) ? Math.max(20 * s + 10, 11 * 1.2f * t + 8 * s) : 0;
+        }
+
+        /** Classic: gap, scrubber, and (with times) gap + times row. */
         private static float bottomHeight(float s, float t, WidgetPrefs p) {
-            return 10 + 28 * s + (p.showTimes ? 4 + 12 * 1.2f * t : 0);
+            return SCRUB_GAP + 28 * s + (p.showTimes ? SCRUB_GAP + 12 * 1.2f * t : 0);
         }
 
         private static float classicNeed(float s, float c, float t, WidgetPrefs p) {
-            float top = Math.max(104 * s, columnHeight(t, p, 20, 14, true));
-            return 2 * PAD + top + 2 * MIN_GAP + 56 * c + metaHeight(s, t, p) + bottomHeight(s, t, p);
+            float top = Math.max(104 * s, classicColumn(t, p));
+            return 2 * PAD + top + 2 * MIN_GAP + 56 * c + metaHeight(s, t, p, false) + bottomHeight(s, t, p);
         }
 
         private static float heroTextBlock(float t, WidgetPrefs p) {
@@ -234,14 +286,14 @@ final class WidgetRenderer {
         }
 
         private static float heroNeedWithoutArt(float s, float c, float t, WidgetPrefs p) {
-            return 2 * PAD + heroTextBlock(t, p) + 10 + 56 * c + (hasMeta(p) ? 6 + metaHeight(s, t, p) : 0)
+            return 2 * PAD + heroTextBlock(t, p) + 10 + 56 * c + (hasMeta(p, true) ? 6 + metaHeight(s, t, p, true) : 0)
                     + 8 + 28 * s + (p.showTimes ? 4 + 12 * 1.2f * t : 0);
         }
 
         private static float studioNeed(float s, float c, float t, WidgetPrefs p) {
-            float top = Math.max(64 * s, columnHeight(t, p, 18, 13, false));
+            float top = Math.max(64 * s, columnHeight(t, p, 18, 13));
             return 2 * PAD + top + 10 + (p.showTimes ? 2 + 26 * 1.2f * t : 0) + 6 + 56 * c
-                    + (hasMeta(p) ? 6 + metaHeight(s, t, p) : 0);
+                    + (hasMeta(p, true) ? 6 + metaHeight(s, t, p, true) : 0);
         }
 
         /** Art rect and play-button center on the card, in bitmap px ({@code pxPerDp} = density x bitmap scale). */
@@ -252,8 +304,13 @@ final class WidgetRenderer {
             return new WidgetGraphicsHelper.CardGeometry(artRect, artR, playX * pxPerDp, playY * pxPerDp, playR * pxPerDp);
         }
 
+        /**
+         * Everything the card bitmap's glows depend on. The art and play positions are keyed directly: they move with
+         * the Show options (status, artist, up next, like, format, quick actions, times) even when no scale changes.
+         */
         String geometryKey() {
-            return kind + ":" + wDp + "x" + hDp + "@" + scale + "/" + ctrlScale + "/" + textScale + "/" + artDp;
+            return kind + ":" + wDp + "x" + hDp + "@" + scale + "/" + ctrlScale + "/" + textScale + "/" + artDp
+                    + "|" + Math.round(artX * 10) + "," + Math.round(artY * 10) + "," + Math.round(playX * 10) + "," + Math.round(playY * 10);
         }
 
         /** Launcher-reported size: portrait uses (minWidth, maxHeight), landscape (maxWidth, minHeight). */
@@ -298,12 +355,18 @@ final class WidgetRenderer {
         if (retry > 0) Events.retryLater(ctx, retry);
     }
 
-    /** Once-a-second tick: resends only the progress bar, and only when it visibly moved. */
+    /**
+     * Once-a-second tick: resends only the progress bar, and only when it visibly moved. Except right after a
+     * crossfade: the system merges a partial update into the last full one and the launcher reapplies all of it, so
+     * that full update's setDisplayedChild would replay the fade on every tick. So while a fade runs the tick waits,
+     * and once it's done one full update without the flip replaces it (and fills the slot that faded out).
+     */
     static void updateProgress(Context ctx) {
         int[] ids = widgetIds(ctx);
         if (ids.length == 0) return;
         AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
         PlayerState.Snapshot s = PlayerState.get(ctx).snapshot();
+        long now = SystemClock.uptimeMillis();
         for (int id : ids) {
             try {
                 Integer layout = sLayout.get(id);
@@ -311,6 +374,13 @@ final class WidgetRenderer {
                 WidgetPrefs p = WidgetPrefs.forWidget(ctx, id).copy();
                 Size size = Size.of(ctx, mgr, id, p);
                 if (size.layoutRes != layout) continue;
+                FadeState tf = sTrackFade.get(id), pf = sPlayFade.get(id);
+                if ((tf != null && tf.dirty) || (pf != null && pf.dirty)) {
+                    if ((tf != null && tf.running(now, TRACK_FADE_MS)) || (pf != null && pf.running(now, PLAY_FADE_MS))) continue;
+                    mgr.updateAppWidget(id, build(ctx, s, p, size, id));
+                    sLastLit.put(id, litFor(ctx, s, p, size));
+                    continue;
+                }
                 int lit = litFor(ctx, s, p, size);
                 Integer last = sLastLit.get(id);
                 if (last != null && last == lit) continue;
@@ -334,8 +404,8 @@ final class WidgetRenderer {
     static void forget(int widgetId) {
         sLastLit.remove(widgetId);
         sLayout.remove(widgetId);
-        sSlot.remove(widgetId);
-        sSlotTrack.remove(widgetId);
+        sTrackFade.remove(widgetId);
+        sPlayFade.remove(widgetId);
     }
 
     private static int litFor(Context ctx, PlayerState.Snapshot s, WidgetPrefs p, Size size) {
@@ -352,29 +422,13 @@ final class WidgetRenderer {
         float density = ctx.getResources().getDisplayMetrics().density;
         WidgetGraphicsHelper.Ambient ambient = VisualCache.ambient(ctx, s);
 
-        // ---- crossfade: a new track goes into the other slot and fades in. setDisplayedChild replays the
-        // fade even for the same slot, so it's only sent when the slot actually changes. Slot 0 always holds
-        // the current image too (unless it's the one fading out), so a fresh inflation (launcher restart),
-        // which shows slot 0, is right.
-        int slot = 0;
-        boolean flip = false;
-        if (widgetId != 0) {
-            int cur = sSlot.containsKey(widgetId) ? sSlot.get(widgetId) : 0;
-            Long lastTrack = sSlotTrack.get(widgetId);
-            boolean newTrack = lastTrack != null && lastTrack != s.trackKey();
-            flip = p.fxCrossfade && newTrack;
-            slot = flip ? 1 - cur : cur;
-            sSlot.put(widgetId, slot);
-            sSlotTrack.put(widgetId, s.trackKey());
-        }
-        boolean alsoSlot0 = slot == 1 && !flip;
+        // ---- crossfade on track change (art and card)
+        Fade track = fade(sTrackFade, widgetId, s.trackKey(), p.fxCrossfade, TRACK_FADE_MS);
 
         // ---- card
         Bitmap bg = VisualCache.background(ctx, s, p, size, accent);
         if (bg != null) {
-            rv.setImageViewBitmap(slot == 0 ? R.id.card_bg_a : R.id.card_bg_b, bg);
-            if (alsoSlot0) rv.setImageViewBitmap(R.id.card_bg_a, bg);
-            if (flip) rv.setDisplayedChild(R.id.card_flip, slot);
+            track.apply(rv, R.id.card_flip, R.id.card_bg_a, R.id.card_bg_b, bg);
             rv.setViewVisibility(R.id.card_flip, View.VISIBLE);
         } else {
             rv.setViewVisibility(R.id.card_flip, View.GONE);
@@ -387,17 +441,16 @@ final class WidgetRenderer {
         rv.setViewVisibility(R.id.aurora_b, breathe ? View.VISIBLE : View.GONE);
         if (breathe) {
             boolean dark = p.background == WidgetPrefs.BG_DARK;
-            int a = dark ? WidgetGraphicsHelper.withAlpha(accent, 0x47) : WidgetGraphicsHelper.withAlpha(WidgetGraphicsHelper.lighten(ambient.vibrant, 0.1f), 0x80);
-            int b = dark ? WidgetGraphicsHelper.withAlpha(accent, 0x33) : WidgetGraphicsHelper.withAlpha(WidgetGraphicsHelper.lighten(ambient.dominant, 0.15f), 0x5C);
+            // Low and calm: ~18% and ~12% at the blobs' cores, falling off softly (aurora_a / aurora_b).
+            int a = WidgetGraphicsHelper.withAlpha(dark ? accent : WidgetGraphicsHelper.lighten(ambient.vibrant, 0.1f), AURORA_A_ALPHA);
+            int b = WidgetGraphicsHelper.withAlpha(dark ? accent : WidgetGraphicsHelper.lighten(ambient.dominant, 0.15f), AURORA_B_ALPHA);
             rv.setColorStateList(R.id.aurora_a, "setIndeterminateTintList", ColorStateList.valueOf(a));
             rv.setColorStateList(R.id.aurora_b, "setIndeterminateTintList", ColorStateList.valueOf(b));
         }
 
         // ---- art (crossfade slot) + vinyl spin
         Bitmap art = VisualCache.art(ctx, s, p.artShape);
-        rv.setImageViewBitmap(slot == 0 ? R.id.art_a : R.id.art_b, art);
-        if (alsoSlot0) rv.setImageViewBitmap(R.id.art_a, art);
-        if (flip) rv.setDisplayedChild(R.id.art_flip, slot);
+        track.apply(rv, R.id.art_flip, R.id.art_a, R.id.art_b, art);
         rv.setViewVisibility(R.id.vinyl_spin, p.artShape == WidgetPrefs.ART_VINYL && s.playing ? View.VISIBLE : View.GONE);
 
         applyScale(ctx, rv, size, p);
@@ -433,22 +486,30 @@ final class WidgetRenderer {
 
         // ---- controls
         int discPx = Math.round((size.kind == WidgetPrefs.LAYOUT_COMPACT ? 48 : 56) * size.ctrlScale * density);
-        rv.setImageViewBitmap(R.id.btn_play, VisualCache.playDisc(ctx, discPx, accent, s.playing));
-        rv.setInt(R.id.btn_play, "setBackgroundResource", 0);
-        rv.setViewPadding(R.id.btn_play, 0, 0, 0, 0);
+        // Play / pause: when, and only when, playing changes, the circle (paused) and squircle (playing) crossfade on
+        // a 300ms spring curve (play_morph_in/out); press squeezes it (play_press). Its shadow is in the card.
+        for (int id : new int[]{R.id.play_a, R.id.play_b}) { // drop the XML placeholder's disc and padding
+            rv.setInt(id, "setBackgroundResource", 0);
+            rv.setViewPadding(id, 0, 0, 0, 0);
+        }
+        int discBase = WidgetGraphicsHelper.playDiscBase(p, ambient, accent);
+        fade(sPlayFade, widgetId, s.playing, true, PLAY_FADE_MS).apply(rv, R.id.btn_play, R.id.play_a, R.id.play_b,
+                VisualCache.playDisc(ctx, discPx, discBase, s.playing));
         rv.setContentDescription(R.id.btn_play, ctx.getString(s.playing ? R.string.cd_pause : R.string.cd_play));
-        bindSideButtons(ctx, rv, s, p, accentLight);
+        bindSideButtons(ctx, rv, s, p, accent);
 
-        // ---- meta row: quick actions + format pill + like
-        bindMeta(ctx, rv, s, p, size, accentLight);
+        // ---- utility row: quick actions + format pill (+ like, outside Classic)
+        bindMeta(ctx, rv, s, p, size, accent, accentLight);
 
         // ---- progress + times (+ sleep countdown / output device in the middle)
         rv.setImageViewBitmap(R.id.waveform,
                 VisualCache.progress(ctx, s, p, size.waveW, size.waveH, size.scale, litFor(ctx, s, p, size), accent));
         rv.setViewVisibility(R.id.times_row, p.showTimes && size.kind != WidgetPrefs.LAYOUT_COMPACT ? View.VISIBLE : View.GONE);
         applyTimes(rv, s);
-        // The device name needs room between the two times; the short sleep countdown always fits.
-        bindCenterInfo(ctx, rv, s, p, accentLight, size.wDp >= 280 + 40 * (size.textScale - 1));
+        // The device name needs room between the two times; the short sleep countdown always fits. Classic insets
+        // its times row from the card's corners, which takes that much from the middle.
+        float timesInset = size.kind == WidgetPrefs.LAYOUT_CLASSIC ? 2 * Size.TIMES_INSET : 0;
+        bindCenterInfo(ctx, rv, s, p, accentLight, size.wDp >= 280 + timesInset + 40 * (size.textScale - 1));
 
         // ---- clicks: transport goes straight to Poweramp; the rest through our receiver (state + icon update)
         PendingIntent open = PA.openPlayerPendingIntent(ctx);
@@ -473,6 +534,69 @@ final class WidgetRenderer {
         return rv;
     }
 
+    /**
+     * One step of a two-slot ViewFlipper crossfade: a change goes into the other slot and fades in.
+     * <ul>
+     * <li>setDisplayedChild replays the fade even for the slot already showing, so it's only sent on a real change,
+     * and {@link #updateProgress} keeps progress ticks from replaying it afterwards.</li>
+     * <li>Slot 0 also gets the current image, because a fresh inflation (launcher restart) shows slot 0, except
+     * while slot 0 is still fading out (that update is then left {@link FadeState#dirty} for a later fill).</li>
+     * <li>The first update in this process fills both slots: the launcher may still be showing either one.</li>
+     * </ul>
+     */
+    private static final class Fade {
+        final int slot;
+        final boolean flip, fillA, fillB;
+
+        Fade(int slot, boolean flip, boolean fillA, boolean fillB) {
+            this.slot = slot;
+            this.flip = flip;
+            this.fillA = fillA;
+            this.fillB = fillB;
+        }
+
+        void apply(RemoteViews rv, int flipper, int a, int b, Bitmap image) {
+            if (fillA) rv.setImageViewBitmap(a, image);
+            if (fillB) rv.setImageViewBitmap(b, image);
+            if (flip) rv.setDisplayedChild(flipper, slot);
+        }
+    }
+
+    /** Per widget and per crossfade: slot showing, what it shows, when it last flipped. */
+    private static final class FadeState {
+        int slot;
+        Object key;
+        long flipAt = Long.MIN_VALUE;
+        /** The last full update needs replacing before a partial one: it flipped, or skipped filling slot 0. */
+        boolean dirty;
+
+        boolean running(long now, long fadeMs) {
+            return flipAt != Long.MIN_VALUE && now - flipAt < fadeMs;
+        }
+    }
+
+    /**
+     * Next crossfade step for {@code widgetId} now showing {@code key}; {@code animate} false swaps in place.
+     * {@code fadeMs} is how long a flip takes to finish.
+     */
+    private static Fade fade(Map<Integer, FadeState> states, int widgetId, Object key, boolean animate, long fadeMs) {
+        if (widgetId == 0) return new Fade(0, false, true, false); // in-app preview: never flips
+        FadeState st = states.get(widgetId);
+        boolean first = st == null;
+        if (first) states.put(widgetId, st = new FadeState());
+        long now = SystemClock.uptimeMillis();
+        boolean flip = animate && !first && !st.key.equals(key);
+        boolean slot0FadingOut = !flip && st.slot == 1 && st.running(now, fadeMs);
+        if (flip) {
+            st.slot = 1 - st.slot;
+            st.flipAt = now;
+        }
+        st.key = key;
+        boolean fillA = st.slot == 0 || !(flip || slot0FadingOut);
+        st.dirty = flip || !fillA;
+        return new Fade(st.slot, flip, fillA, st.slot == 1 || first);
+    }
+
     private static CharSequence font(String text, WidgetPrefs p) {
         String family = p.font >= 0 && p.font < FONT_FAMILIES.length ? FONT_FAMILIES[p.font] : null;
         if (family == null || text.isEmpty()) return text;
@@ -481,7 +605,7 @@ final class WidgetRenderer {
         return ss;
     }
 
-    private static void bindSideButtons(Context ctx, RemoteViews rv, PlayerState.Snapshot s, WidgetPrefs p, int accentLight) {
+    private static void bindSideButtons(Context ctx, RemoteViews rv, PlayerState.Snapshot s, WidgetPrefs p, int accent) {
         if (!p.hasSideButtons()) {
             rv.setViewVisibility(R.id.btn_left, View.GONE);
             rv.setViewVisibility(R.id.btn_right, View.GONE);
@@ -490,16 +614,21 @@ final class WidgetRenderer {
         rv.setViewVisibility(R.id.btn_left, View.VISIBLE);
         rv.setViewVisibility(R.id.btn_right, View.VISIBLE);
         if (p.shuffleRepeat()) {
-            rv.setImageViewResource(R.id.btn_left, R.drawable.ic_shuffle);
-            rv.setInt(R.id.btn_left, "setColorFilter", s.shuffleOn() ? accentLight : 0xFFFFFFFF);
-            rv.setInt(R.id.btn_left, "setImageAlpha", s.shuffleOn() ? 0xFF : 0x80);
-            rv.setContentDescription(R.id.btn_left, ctx.getString(s.shuffleOn() ? R.string.cd_shuffle_on : R.string.cd_shuffle_off));
+            // Off: white at 38%. On: full white with an indicator dot beneath (the *_on drawables), or the accent when
+            // the user picked a fixed accent color (Glass, album and wallpaper accents keep toggles white).
+            int on = p.fixedAccent() ? accent | 0xFF000000 : 0xFFFFFFFF;
+            boolean shuffle = s.shuffleOn(), repeat = s.repeatOn(), one = s.repeat == PA.REPEAT_SONG;
+            rv.setImageViewResource(R.id.btn_left, shuffle ? R.drawable.ic_shuffle_on : R.drawable.ic_shuffle);
+            rv.setInt(R.id.btn_left, "setColorFilter", shuffle ? on : 0xFFFFFFFF);
+            rv.setInt(R.id.btn_left, "setImageAlpha", shuffle ? 0xFF : TOGGLE_OFF_ALPHA);
+            rv.setContentDescription(R.id.btn_left, ctx.getString(shuffle ? R.string.cd_shuffle_on : R.string.cd_shuffle_off));
             rv.setOnClickPendingIntent(R.id.btn_left, action(ctx, WidgetActionReceiver.ACTION_SHUFFLE, 0, 900));
-            rv.setImageViewResource(R.id.btn_right, s.repeat == PA.REPEAT_SONG ? R.drawable.ic_repeat_one : R.drawable.ic_repeat);
-            rv.setInt(R.id.btn_right, "setColorFilter", s.repeatOn() ? accentLight : 0xFFFFFFFF);
-            rv.setInt(R.id.btn_right, "setImageAlpha", s.repeatOn() ? 0xFF : 0x80);
+            rv.setImageViewResource(R.id.btn_right, one ? R.drawable.ic_repeat_one_on
+                    : repeat ? R.drawable.ic_repeat_on : R.drawable.ic_repeat);
+            rv.setInt(R.id.btn_right, "setColorFilter", repeat ? on : 0xFFFFFFFF);
+            rv.setInt(R.id.btn_right, "setImageAlpha", repeat ? 0xFF : TOGGLE_OFF_ALPHA);
             rv.setContentDescription(R.id.btn_right, ctx.getString(
-                    s.repeat == PA.REPEAT_SONG ? R.string.cd_repeat_one : s.repeatOn() ? R.string.cd_repeat_on : R.string.cd_repeat_off));
+                    one ? R.string.cd_repeat_one : repeat ? R.string.cd_repeat_on : R.string.cd_repeat_off));
             rv.setOnClickPendingIntent(R.id.btn_right, action(ctx, WidgetActionReceiver.ACTION_REPEAT, 0, 901));
         } else {
             rv.setImageViewResource(R.id.btn_left, R.drawable.ic_replay10);
@@ -515,33 +644,61 @@ final class WidgetRenderer {
         }
     }
 
-    /** Quick actions are added in priority order only while they fit next to the pill and the heart. */
-    private static void bindMeta(Context ctx, RemoteViews rv, PlayerState.Snapshot s, WidgetPrefs p, Size size, int accentLight) {
+    /** Width left in a row, in dp. {@link #take} reserves space only when it fits, so later items can still use it. */
+    private static final class Budget {
+        private float left;
+
+        Budget(float left) {
+            this.left = left;
+        }
+
+        boolean take(float dp) {
+            if (dp > left) return false;
+            left -= dp;
+            return true;
+        }
+    }
+
+    /**
+     * Utility row: quick actions grouped on the left, format pill on the right (Hero and Studio also put the like
+     * button after the pill; Classic shows it in the header). The pill is reserved first, then quick actions fill
+     * what's left in priority order — EQ, sleep, library, then the EQ preset chip and the volume pair — each only
+     * if it fits whole, so nothing is ever squeezed or clipped.
+     */
+    private static void bindMeta(Context ctx, RemoteViews rv, PlayerState.Snapshot s, WidgetPrefs p, Size size, int accent,
+                                 int accentLight) {
         float sc = size.scale, t = size.textScale;
-        float budget = size.wDp - 32;
+        float fs = ctx.getResources().getConfiguration().fontScale; // sp text also grows with the system font size
+        boolean heartInRow = size.kind != WidgetPrefs.LAYOUT_CLASSIC;
+        // Quick actions are MIN_TAP-wide boxes around 20dp glyphs; the row starts one side padding left of the
+        // content edge so the first glyph lines up with it (see applyScale / the XML defaults).
+        float glyph = 20 * sc, box = Size.tapW(glyph, 5);
+        Budget budget = new Budget(size.wDp - 2 * Size.PAD + Size.tapPad(glyph, 5));
         WidgetGraphicsHelper.Spec spec = p.showFormat ? WidgetGraphicsHelper.audioSpec(s) : null;
         if (spec != null) {
             rv.setTextViewText(R.id.spec_pill, font(spec.text, p));
             rv.setInt(R.id.spec_pill, "setBackgroundResource", spec.hiRes ? R.drawable.pill_hires : R.drawable.pill_glass);
             rv.setTextColor(R.id.spec_pill, spec.hiRes ? 0xFF2A1F05 : 0xCCFFFFFF);
-            budget -= spec.text.length() * 6.6f * t + 22 * sc;
+            // text (6.6dp per 11sp character covers monospace, the widest font) + 10dp side padding + 1dp stroke
+            // each side, + at least 8dp of air between the pill and the quick actions
+            budget.left -= spec.text.length() * 6.6f * t * fs + 20 * sc + 2 + 8;
         }
         rv.setViewVisibility(R.id.spec_pill, spec != null ? View.VISIBLE : View.GONE);
         rv.setViewVisibility(R.id.btn_favorite, p.showFavorite ? View.VISIBLE : View.GONE);
-        if (p.showFavorite) budget -= 20 * sc + 10;
+        if (p.showFavorite && heartInRow) budget.left -= Size.heartSpan(20 * sc, 4, Size.HEART_GAP_ROW);
+        // Unliked: #CCFFFFFF outline (the drawable's own alpha survives the white filter). Liked: solid accent.
         rv.setImageViewResource(R.id.btn_favorite, s.favorite() ? R.drawable.ic_heart_filled : R.drawable.ic_heart);
-        rv.setInt(R.id.btn_favorite, "setColorFilter", s.favorite() ? accentLight : 0xFFFFFFFF);
+        rv.setInt(R.id.btn_favorite, "setColorFilter", s.favorite() ? accent | 0xFF000000 : 0xFFFFFFFF);
         rv.setContentDescription(R.id.btn_favorite, ctx.getString(s.favorite() ? R.string.cd_unfavorite : R.string.cd_favorite));
 
-        float icon = 20 * sc + 10 + 4;
         boolean qa = p.showQuickActions;
-        boolean eq = qa && p.qaEq && (budget -= icon) >= 0;
-        boolean sleep = qa && p.qaSleep && (budget -= icon) >= 0;
+        boolean eq = qa && p.qaEq && budget.take(box);
+        boolean sleep = qa && p.qaSleep && budget.take(box);
+        boolean lib = qa && p.qaLibrary && budget.take(box);
         String preset = !eq ? null : !s.eqPresetName.isEmpty() ? s.eqPresetName
                 : LibraryData.eqPresets(ctx).isEmpty() ? null : ctx.getString(R.string.eq_presets_label);
-        boolean chip = preset != null && (budget -= Math.min(96, preset.length() * 6f * t + 16)) >= 0;
-        boolean lib = qa && p.qaLibrary && (budget -= icon) >= 0;
-        boolean vol = qa && p.qaVolume && (budget -= 2 * icon) >= 0;
+        boolean chip = preset != null && budget.take(Math.min(96, preset.length() * 6f * t * fs + 16 + 2));
+        boolean vol = qa && p.qaVolume && budget.take(2 * box);
         rv.setViewVisibility(R.id.btn_eq, eq ? View.VISIBLE : View.GONE);
         rv.setViewVisibility(R.id.eq_preset, chip ? View.VISIBLE : View.GONE);
         if (chip) rv.setTextViewText(R.id.eq_preset, font(preset, p));
@@ -552,7 +709,7 @@ final class WidgetRenderer {
         rv.setViewVisibility(R.id.btn_library, lib ? View.VISIBLE : View.GONE);
         rv.setViewVisibility(R.id.btn_vol_down, vol ? View.VISIBLE : View.GONE);
         rv.setViewVisibility(R.id.btn_vol_up, vol ? View.VISIBLE : View.GONE);
-        boolean any = spec != null || p.showFavorite || eq || sleep || lib || vol;
+        boolean any = spec != null || (p.showFavorite && heartInRow) || eq || sleep || lib || vol;
         rv.setViewVisibility(R.id.meta_row, any && size.kind != WidgetPrefs.LAYOUT_COMPACT ? View.VISIBLE : View.GONE);
     }
 
@@ -673,37 +830,68 @@ final class WidgetRenderer {
         rv.setViewLayoutWidth(R.id.art_box, size.artDp, dip);
         rv.setViewLayoutHeight(R.id.art_box, size.artDp, dip);
 
-        // Controls (icon views keep 3dp side padding, so glyph = width - 6dp)
+        // Controls: glyphs keep 3dp of padding at least, inside tap boxes at least MIN_TAP wide (row is 56c tall)
+        float row = 56 * c;
+        rv.setViewLayoutHeight(R.id.controls, row, dip);
         if (kind == WidgetPrefs.LAYOUT_COMPACT) {
-            rv.setViewLayoutHeight(R.id.controls, 56 * c, dip);
-            rv.setViewLayoutWidth(R.id.btn_prev, 24 * c + 6, dip);
-            rv.setViewLayoutWidth(R.id.btn_next, 24 * c + 6, dip);
+            iconButton(rv, R.id.btn_prev, 24 * c, 3, 0, row, d);
+            iconButton(rv, R.id.btn_next, 24 * c, 3, 0, row, d);
             rv.setViewLayoutWidth(R.id.btn_play, 48 * c, dip);
             rv.setViewLayoutHeight(R.id.btn_play, 48 * c, dip);
             rv.setViewLayoutHeight(R.id.seek_area, size.waveDp, dip);
         } else {
-            rv.setViewLayoutHeight(R.id.controls, 56 * c, dip);
-            rv.setViewLayoutWidth(R.id.btn_left, 22 * c + 6, dip);
-            rv.setViewLayoutWidth(R.id.btn_prev, 26 * c + 6, dip);
-            rv.setViewLayoutWidth(R.id.btn_next, 26 * c + 6, dip);
-            rv.setViewLayoutWidth(R.id.btn_right, 22 * c + 6, dip);
+            iconButton(rv, R.id.btn_left, 22 * c, 3, 0, row, d);
+            iconButton(rv, R.id.btn_prev, 26 * c, 3, 0, row, d);
+            iconButton(rv, R.id.btn_next, 26 * c, 3, 0, row, d);
+            iconButton(rv, R.id.btn_right, 22 * c, 3, 0, row, d);
             rv.setViewLayoutWidth(R.id.btn_play, 56 * c, dip);
             rv.setViewLayoutHeight(R.id.btn_play, 56 * c, dip);
             if (kind != WidgetPrefs.LAYOUT_STUDIO) rv.setViewLayoutHeight(R.id.seek_area, size.waveDp, dip);
         }
 
-        // Meta row: quick actions keep 5dp padding (glyph = target - 10dp), heart 4dp (glyph = target - 8dp)
+        // Utility row: 20dp quick-action glyphs with 5dp padding at least, in MIN_TAP-wide boxes. The row starts one
+        // side padding left of the content edge, so the first glyph (whichever is shown) lines up with it.
+        float qaPad = 0;
         for (int id : new int[]{R.id.btn_eq, R.id.btn_library, R.id.btn_sleep, R.id.btn_vol_down, R.id.btn_vol_up}) {
-            rv.setViewLayoutWidth(id, 20 * s + 10, dip);
-            rv.setViewLayoutHeight(id, 20 * s + 10, dip);
+            qaPad = iconButton(rv, id, 20 * s, 5, 20 * s + 10, 20 * s + 10, d);
         }
-        rv.setViewLayoutWidth(R.id.btn_favorite, 20 * s + 8, dip);
-        rv.setViewLayoutHeight(R.id.btn_favorite, 20 * s + 8, dip);
+        rv.setViewLayoutMargin(R.id.meta_row, RemoteViews.MARGIN_START, -qaPad, dip);
+        // Like: beside the title in Classic (follows the text scale there), after the format pill elsewhere. Its
+        // glyph sits flush with the content edge; the box's right padding hangs into the card padding.
+        boolean classic = kind == WidgetPrefs.LAYOUT_CLASSIC;
+        float heartGlyph = 20 * (classic ? t : s), heartGap = classic ? Size.HEART_GAP_CLASSIC : Size.HEART_GAP_ROW;
+        float heartPad = iconButton(rv, R.id.btn_favorite, heartGlyph, 4, heartGlyph + 8, heartGlyph + 8, d);
+        rv.setViewLayoutMargin(R.id.btn_favorite, RemoteViews.MARGIN_START, Math.max(0, heartGap - heartPad), dip);
+        rv.setViewLayoutMargin(R.id.btn_favorite, RemoteViews.MARGIN_END, -heartPad, dip);
         int padH = Math.round(10 * s * d), padV = Math.round(4 * s * d);
         rv.setViewPadding(R.id.spec_pill, padH, padV, padH, padV);
         if (kind == WidgetPrefs.LAYOUT_HERO && size.queueRows > 0) {
             rv.setViewLayoutHeight(R.id.queue_list, size.queueRows * 38f * t + 4, dip);
         }
+    }
+
+    /**
+     * Sizes an icon button (API 31+): the glyph stays {@code glyph} dp, the tap box is {@link Size#tapW} wide with the
+     * extra width split into equal side padding, {@code boxH} tall (0 keeps the XML height), and its round press
+     * ripple fits {@code rippleH}. Returns the side padding in dp. Only called from {@link #applyScale}.
+     */
+    @TargetApi(31)
+    private static float iconButton(RemoteViews rv, int id, float glyph, float pad, float boxH, float rippleH, float d) {
+        float padH = Size.tapPad(glyph, pad);
+        rv.setViewLayoutWidth(id, Size.tapW(glyph, pad), TypedValue.COMPLEX_UNIT_DIP);
+        if (boxH > 0) rv.setViewLayoutHeight(id, boxH, TypedValue.COMPLEX_UNIT_DIP);
+        int ph = Math.round(padH * d), pv = Math.round(pad * d);
+        rv.setViewPadding(id, ph, pv, ph, pv);
+        rv.setInt(id, "setBackgroundResource", rippleFor(rippleH));
+        return padH;
+    }
+
+    /**
+     * Circular press ripple for a button {@code hDp} tall: the largest of 24 / 32 / 40dp that the button can show
+     * (a circle up to 4dp taller than the box just loses a sliver top and bottom). Never a rectangle.
+     */
+    private static int rippleFor(float hDp) {
+        return hDp + 4 >= 40 ? R.drawable.btn_ripple_40 : hDp + 4 >= 32 ? R.drawable.btn_ripple_32 : R.drawable.btn_ripple_24;
     }
 
     private static PendingIntent action(Context ctx, String action, int zone, int requestCode) {

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Repeat (list) on: the glyph with an indicator dot centered beneath it. The symmetric 24 x 40 frame keeps
+     the glyph in its middle, so in the 22dp glyph box it lands exactly where the plain (off) icon does and the
+     icon's vertical center never moves. At that scale (22/24) the 3.82 dot is 3.5dp, its top 4dp below the
+     glyph's lowest ink (y 20.6 of 24). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="24dp"
+        android:height="24dp"
+        android:top="8dp"
+        android:bottom="8dp"
+        android:drawable="@drawable/ic_repeat"
+        android:gravity="center" />
+    <item
+        android:width="3.82dp"
+        android:height="3.82dp"
+        android:bottom="3.23dp"
+        android:drawable="@drawable/toggle_dot"
+        android:gravity="bottom|center_horizontal" />
+</layer-list>

@@ -643,11 +643,13 @@ public class SetupActivity extends Activity {
         };
         for (int i = 0; i < colors.length; i++) {
             final int color = colors[i];
-            String label = color == WidgetPrefs.ACCENT_ALBUM ? "A" : color == WidgetPrefs.ACCENT_WALLPAPER ? "W" : "";
+            String label = color == WidgetPrefs.ACCENT_GLASS ? "G" : color == WidgetPrefs.ACCENT_ALBUM ? "A"
+                    : color == WidgetPrefs.ACCENT_WALLPAPER ? "W" : "";
             TextView chip = text(label, 13, 0xFFFFFFFF, true);
             chip.setGravity(Gravity.CENTER);
             chip.setShadowLayer(4, 0, 1, 0x99000000);
-            chip.setContentDescription(color == WidgetPrefs.ACCENT_ALBUM ? getString(R.string.accent_album)
+            chip.setContentDescription(color == WidgetPrefs.ACCENT_GLASS ? getString(R.string.accent_glass)
+                    : color == WidgetPrefs.ACCENT_ALBUM ? getString(R.string.accent_album)
                     : color == WidgetPrefs.ACCENT_WALLPAPER ? getString(R.string.accent_wallpaper) : null);
             chip.setOnClickListener(v -> {
                 mPrefs.accent = color;
@@ -663,10 +665,15 @@ public class SetupActivity extends Activity {
         return row;
     }
 
-    /** Circle chip; "album" is a multicolor gradient, "wallpaper" shows the Material You palette. */
+    /**
+     * Circle chip; "glass" is frosted like its play disc, "album" is a multicolor gradient, "wallpaper" shows the
+     * Material You palette.
+     */
     private GradientDrawable chipDrawable(int color) {
         GradientDrawable d;
-        if (color == WidgetPrefs.ACCENT_ALBUM) {
+        if (color == WidgetPrefs.ACCENT_GLASS) {
+            d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0x47FFFFFF, 0x1FFFFFFF});
+        } else if (color == WidgetPrefs.ACCENT_ALBUM) {
             d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6FA8FF, 0xFFE0709E, 0xFFFFC46B});
         } else if (color == WidgetPrefs.ACCENT_WALLPAPER) {
             int[] c = {0xFF7A8BA8, 0xFF9AA8C0, 0xFFB8C4D8};

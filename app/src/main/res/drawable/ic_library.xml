@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Library: stacked lines with a note. -->
+<!-- Library: list lines and a note. 1.8dp strokes (2.16 viewport units in the 20dp glyph box), round caps; the note
+     head is solid. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="20dp"
     android:height="20dp"
@@ -7,17 +8,12 @@
     android:viewportHeight="24">
     <path
         android:fillColor="#00000000"
-        android:pathData="M4,6H15M4,11H15M4,16H10"
-        android:strokeWidth="1.7"
+        android:pathData="M4,6H14.5M4,11H14.5M4,16H10M18,7.4V17M18,7.4C18.9,7.6 20.2,8.3 20.6,9.6"
+        android:strokeWidth="2.16"
         android:strokeColor="#E6FFFFFF"
-        android:strokeLineCap="round" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M18,7V17"
-        android:strokeWidth="1.7"
-        android:strokeColor="#E6FFFFFF"
-        android:strokeLineCap="round" />
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
     <path
         android:fillColor="#E6FFFFFF"
-        android:pathData="M16,17m-2.2,0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0M18,7L21,8.2V10L18,8.8Z" />
+        android:pathData="M15.85,17m-2.25,0a2.25,2.25 0,1 1,4.5 0a2.25,2.25 0,1 1,-4.5 0" />
 </vector>

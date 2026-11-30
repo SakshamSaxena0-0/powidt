@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Thin-stroke next: hollow rounded triangle + bar. -->
+<!-- Next: hollow rounded triangle + skip bar. The bar spans exactly the triangle's height (5.25..18.75).
+     Drawn in a 26dp glyph box, so 1.85 viewport units = 2dp of stroke, the same weight as shuffle / repeat
+     (2.18 units in their 22dp box). Pure white; the widget sets alpha. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="20dp"
     android:height="20dp"
@@ -7,14 +9,16 @@
     android:viewportHeight="24">
     <path
         android:fillColor="#00000000"
-        android:pathData="M18.5,5V19"
-        android:strokeWidth="1.8"
-        android:strokeColor="#CCFFFFFF"
-        android:strokeLineCap="round" />
+        android:pathData="M18.5,5.25V18.75"
+        android:strokeWidth="1.85"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
     <path
         android:fillColor="#00000000"
         android:pathData="M5.5,6.3C5.5,5.45 6.45,4.95 7.15,5.45L14.7,11.15C15.25,11.57 15.25,12.43 14.7,12.85L7.15,18.55C6.45,19.05 5.5,18.55 5.5,17.7Z"
-        android:strokeWidth="1.8"
-        android:strokeColor="#CCFFFFFF"
+        android:strokeWidth="1.85"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
         android:strokeLineJoin="round" />
 </vector>

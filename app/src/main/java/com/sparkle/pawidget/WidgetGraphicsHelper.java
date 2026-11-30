@@ -8,9 +8,11 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
+import android.graphics.CornerPathEffect;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
@@ -27,6 +29,30 @@ import java.util.Random;
 final class WidgetGraphicsHelper {
     /** Card base color (alpha comes from the opacity setting). */
     static final int BASE_GLASS = 0xFF14181D;
+    /** Deep base the lower card eases into behind the progress bar and times (glass and immersive cards). */
+    private static final int BOTTOM_BASE = 0xD90E1015;
+    /** Hairline drawn round the whole card when "Glass edge and sheen" is on. */
+    private static final int CARD_RIM = 0x24FFFFFF;
+    /**
+     * Play button surface for the Glass accent when there is no art: a muted slate whose vertical gradient
+     * ({@link #DISC_TOP} / {@link #DISC_BOTTOM}) runs about #8896AE to #6E7B91.
+     */
+    private static final int DISC_SLATE = 0xFF7B889F;
+    /** The disc's vertical gradient: its base color scaled up at the top and down at the bottom. */
+    private static final float DISC_TOP = 1.10f, DISC_BOTTOM = 0.90f;
+    /** The raised lip: a 1dp inner highlight along the disc's top edge (CSS inset 0 1px 0 rgba(255,255,255,.28)). */
+    private static final int DISC_LIP = 0x47FFFFFF;
+    /** Corner radius of the playing-state squircle, as a share of the button's width. */
+    private static final float SQUIRCLE_RADIUS = 0.28f;
+    /** Under the button, on the card: drop shadow 0 8dp 20dp at 40% black, ambient glow 0 0 16dp at 25%. */
+    private static final int DISC_SHADOW = 0x66000000, DISC_GLOW_ALPHA = 0x40;
+    /**
+     * Play triangle height in disc dp before its corners are rounded, and the height left visible after a 2.5dp
+     * CornerPathEffect (each end pulls in by 0.3755 x radius). The pause bars use the visible height.
+     */
+    private static final float PLAY_H = 20.3f, PLAY_VISIBLE_H = PLAY_H - 2 * 0.3755f * 2.5f;
+    /** Width (spec dp) of the soft crossfade between played and unplayed bars, centered on the exact playhead. */
+    private static final float PLAYHEAD_FADE = 7f;
     private static final int DEFAULT_DOMINANT = 0xFF3B4A63;
     private static final int DEFAULT_DARK = 0xFF1A2130;
     private static final int DEFAULT_VIBRANT = 0xFF5D7FB8;
@@ -221,9 +247,9 @@ final class WidgetGraphicsHelper {
     }
 
     /**
-     * The card. Layers, bottom to top: base (blurred cover / glass gradient / flat dark), color mesh, bottom
-     * scrim, art shadow + colored glow, play-button glow, top sheen, film grain — all masked to the rounded card —
-     * then a light-catching rim. The whole card is composited at the opacity setting. Null for "clear".
+     * The card. Layers, bottom to top: base (blurred cover / glass gradient / flat dark), color mesh, deep bottom
+     * base, art shadow + colored glow, play-button glow + shadow, top sheen, film grain — all masked to the rounded card and
+     * composited at the opacity setting — then a crisp hairline rim at full strength. Null for "clear".
      */
     static Bitmap renderBackground(int w, int h, float radius, float density, Ambient a, Bitmap coverSmall,
                                    CardGeometry g, int accent, WidgetPrefs prefs) {
@@ -267,10 +293,9 @@ final class WidgetGraphicsHelper {
             float m = prefs.background == WidgetPrefs.BG_IMMERSIVE ? 0.34f : 0.22f;
             radial(c, w * 0.18f, h * 0.16f, Math.max(w, h) * 0.75f, withAlpha(a.vibrant, Math.round(255 * m)));
             radial(c, w * 0.95f, h * 0.92f, Math.max(w, h) * 0.7f, withAlpha(a.dominant, Math.round(255 * m * 0.7f)));
-            // --- bottom scrim keeps the progress bar and times crisp
-            p.setShader(new LinearGradient(0, h * 0.45f, 0, h, 0x00000000, 0x66000000, Shader.TileMode.CLAMP));
-            c.drawRect(rect, p);
-            p.setShader(null);
+            // --- deep bottom base: the lower 40% eases (smoothstep) into a near-opaque dark base by 90% of the
+            // height and holds it, so the progress bar and times always sit on high contrast
+            bottomBase(c, w, h, p);
         }
 
         if (prefs.fxGlow && g != null) {
@@ -288,8 +313,18 @@ final class WidgetGraphicsHelper {
             RectF sa = new RectF(g.art);
             sa.offset(0, 4 * density);
             c.drawRoundRect(sa, g.artRadius, g.artRadius, shadow);
-            // --- play button: accent bloom
-            radial(c, g.playCx, g.playCy + g.playR * 0.15f, g.playR * 2.1f, withAlpha(accent, 0x70));
+            // --- play button: an ambient glow in its own color under a soft drop shadow, so the disc (drawn by the
+            // widget) sits raised. Kept round for both shapes: at this blur the squircle's corners make no
+            // visible difference, and the card need not be redrawn on every play / pause.
+            float u = g.playR / 28f; // px per dp of the 56dp disc
+            Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+            halo.setColor(withAlpha(playDiscBase(prefs, a, accent), DISC_GLOW_ALPHA));
+            halo.setMaskFilter(new BlurMaskFilter(blurRadius(8 * u), BlurMaskFilter.Blur.NORMAL));
+            c.drawCircle(g.playCx, g.playCy, g.playR, halo);
+            Paint drop = new Paint(Paint.ANTI_ALIAS_FLAG);
+            drop.setColor(DISC_SHADOW);
+            drop.setMaskFilter(new BlurMaskFilter(blurRadius(10 * u), BlurMaskFilter.Blur.NORMAL));
+            c.drawCircle(g.playCx, g.playCy + 8 * u, g.playR, drop);
         }
 
         if (prefs.fxEdge) {
@@ -310,21 +345,37 @@ final class WidgetGraphicsHelper {
         Paint mask = new Paint(Paint.ANTI_ALIAS_FLAG);
         mask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         c.drawRoundRect(rect, radius, radius, mask);
-        c.restore();
+        c.restoreToCount(outer);
 
+        // --- rim light, outside the opacity layer so the edge reads the same at every opacity: a uniform 1dp
+        // hairline round the whole card (whole pixels, so its straight runs land exactly on pixel rows), plus a
+        // faint lift along the top where light hits
         if (prefs.fxEdge) {
-            // --- rim light: bright where light hits (top-left), barely there at the bottom-right
+            float sw = Math.max(1f, Math.round(density));
+            float in = sw / 2f, rr = Math.max(0, radius - in);
+            RectF ri = new RectF(in, in, w - in, h - in);
             Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
             rim.setStyle(Paint.Style.STROKE);
-            float sw = Math.max(1f, 1.1f * density);
             rim.setStrokeWidth(sw);
-            rim.setShader(new LinearGradient(0, 0, w * 0.6f, h,
-                    new int[]{0x66FFFFFF, 0x14FFFFFF, 0x08FFFFFF}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-            RectF ri = new RectF(sw / 2, sw / 2, w - sw / 2, h - sw / 2);
-            c.drawRoundRect(ri, Math.max(0, radius - sw / 2), Math.max(0, radius - sw / 2), rim);
+            rim.setColor(CARD_RIM);
+            c.drawRoundRect(ri, rr, rr, rim);
+            rim.setShader(new LinearGradient(0, 0, 0, h * 0.35f, 0x1FFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            c.drawRoundRect(ri, rr, rr, rim);
         }
-        c.restoreToCount(outer);
         return out;
+    }
+
+    /** Smoothstep ramp from clear at 60% of the height to {@link #BOTTOM_BASE} at 90%, held to the bottom. */
+    private static void bottomBase(Canvas c, int w, int h, Paint p) {
+        float top = h * 0.6f;
+        // Ramp occupies the first 75% of the gradient (60%..90% of h); samples of 3t^2 - 2t^3 at t = 0, 1/4 .. 1.
+        float[] at = {0f, 0.1875f, 0.375f, 0.5625f, 0.75f, 1f};
+        float[] ease = {0f, 0.15625f, 0.5f, 0.84375f, 1f, 1f};
+        int[] colors = new int[at.length];
+        for (int i = 0; i < at.length; i++) colors[i] = withAlpha(BOTTOM_BASE, Math.round(Color.alpha(BOTTOM_BASE) * ease[i]));
+        p.setShader(new LinearGradient(0, top, 0, h, colors, at, Shader.TileMode.CLAMP));
+        c.drawRect(0, top, w, h, p);
+        p.setShader(null);
     }
 
     private static void radial(Canvas c, float cx, float cy, float r, int color) {
@@ -400,38 +451,74 @@ final class WidgetGraphicsHelper {
     // ================================================================ play button
 
     /**
-     * Lit play disc: accent gradient (lighter on top), a soft specular highlight, a hairline rim, and the
-     * play/pause glyph in a color that contrasts with the accent.
+     * Play/pause button, shown 1:1 over the glow and drop shadow the card draws beneath it. The surface is a subtle
+     * vertical gradient of {@code base} (see {@link #playDiscBase}) with a 1dp highlight along its top inner edge, a
+     * raised lip. Paused it is a full circle; playing, a soft squircle (corner radius 28% of the width), and the
+     * widget crossfades between the two on a spring curve. The glyph is geometry, not a scaled vector: a play triangle
+     * with softly rounded corners, nudged right so it sits optically centered, or two pixel-snapped pill bars of the
+     * same optical height and weight. White wherever white keeps 3:1 on the surface behind it, see {@link #glyphOn}.
      */
-    static Bitmap renderPlayDisc(Context ctx, int sizePx, int accent, boolean playing) {
+    static Bitmap renderPlayDisc(Context ctx, int sizePx, int base, boolean playing) {
         sizePx = Math.max(8, sizePx);
         Bitmap out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);
         float r = sizePx / 2f;
+        float u = sizePx / 56f; // px per design dp of the 56dp disc (scales with the controls)
+        float lip = Math.max(1f, Math.round(ctx.getResources().getDisplayMetrics().density)); // 1dp, pixel-snapped
+
+        Path shape = new Path();
+        if (playing) {
+            float rad = SQUIRCLE_RADIUS * sizePx;
+            shape.addRoundRect(new RectF(0, 0, sizePx, sizePx), rad, rad, Path.Direction.CW);
+        } else {
+            shape.addCircle(r, r, r, Path.Direction.CW);
+        }
         Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
-        fill.setShader(new LinearGradient(0, 0, 0, sizePx, lighten(accent, 0.16f), darken(accent, 0.78f), Shader.TileMode.CLAMP));
-        c.drawCircle(r, r, r, fill);
+        fill.setShader(new LinearGradient(0, 0, 0, sizePx, discTop(base), discBottom(base), Shader.TileMode.CLAMP));
+        c.drawPath(shape, fill);
 
-        Paint hl = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
-        hl.setShader(new RadialGradient(r, r * 0.35f, r * 0.95f, new int[]{0x59FFFFFF, 0x14FFFFFF, 0x00FFFFFF},
-                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-        c.drawCircle(r, r, r, hl);
+        // Lip: the shape less itself moved down by 1dp leaves a crescent, 1dp at the top tapering to nothing at the
+        // sides. Composited SRC_ATOP so it tints the surface without touching its antialiased outline.
+        Paint atop = new Paint();
+        atop.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
+        int layer = c.saveLayer(0, 0, sizePx, sizePx, atop);
+        Paint lipPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        lipPaint.setColor(DISC_LIP);
+        c.drawPath(shape, lipPaint);
+        Paint cut = new Paint(Paint.ANTI_ALIAS_FLAG);
+        cut.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+        c.translate(0, lip);
+        c.drawPath(shape, cut);
+        c.restoreToCount(layer);
 
-        Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
-        rim.setStyle(Paint.Style.STROKE);
-        float sw = Math.max(1f, sizePx / 90f);
-        rim.setStrokeWidth(sw);
-        rim.setShader(new LinearGradient(0, 0, 0, sizePx, 0x80FFFFFF, 0x0DFFFFFF, Shader.TileMode.CLAMP));
-        c.drawCircle(r, r, r - sw / 2, rim);
-
-        Drawable glyph = ctx.getDrawable(playing ? R.drawable.ic_pause : R.drawable.ic_play);
-        if (glyph != null) {
-            glyph = glyph.mutate();
-            glyph.setTint(glyphOn(accent));
-            int gs = Math.round(sizePx * 0.42f);
-            int o = (sizePx - gs) / 2;
-            glyph.setBounds(o, o, o + gs, o + gs);
-            glyph.draw(c);
+        Paint glyph = new Paint(Paint.ANTI_ALIAS_FLAG);
+        glyph.setColor(discGlyph(base));
+        if (playing) {
+            // Pause: two pills (radius = half their width) as tall as the rounded triangle's visible height and
+            // carrying about the same ink. Widths and gap are whole pixels, and the pair is centered on whole pixels
+            // (the gap takes the size's parity), so the straight sides render crisp instead of antialiased.
+            int barW = Math.max(1, Math.round(5f * u));
+            int gap = Math.max(1, Math.round(4.5f * u));
+            if (((sizePx - gap) & 1) != 0) gap += gap > 4.5f * u && gap > 1 ? -1 : 1;
+            int left = (sizePx - 2 * barW - gap) / 2;
+            float top = r - PLAY_VISIBLE_H * u / 2f, bottom = r + PLAY_VISIBLE_H * u / 2f, rad = barW / 2f;
+            c.drawRoundRect(new RectF(left, top, left + barW, bottom), rad, rad, glyph);
+            c.drawRoundRect(new RectF(left + barW + gap, top, left + 2 * barW + gap, bottom), rad, rad, glyph);
+        } else {
+            // Play: about 25% larger than the old glyph. Corners are rounded by a 2.5dp CornerPathEffect, which
+            // pulls the top and bottom in by ~0.94dp and the tip by ~1.08dp; the visible shape is then shifted
+            // 1.5dp right of center (its centroid sits left of its box, so a box-centered triangle looks left).
+            float h = PLAY_H * u, w = 0.86f * PLAY_H * u, round = 2.5f * u;
+            float tipLoss = 0.4325f * round;
+            float left = r - (w - tipLoss) / 2f + 1.5f * u;
+            Path tri = new Path();
+            tri.moveTo(left, r); // start mid-edge so every real corner gets rounded
+            tri.lineTo(left, r - h / 2f);
+            tri.lineTo(left + w, r);
+            tri.lineTo(left, r + h / 2f);
+            tri.close();
+            glyph.setPathEffect(new CornerPathEffect(round));
+            c.drawPath(tri, glyph);
         }
         return out;
     }
@@ -476,51 +563,129 @@ final class WidgetGraphicsHelper {
         return out;
     }
 
-    /** The cached "unplayed" waveform: soft white pill bars resting on a thin baseline. */
-    static Bitmap renderWaveformBase(float[] heights, int w, int h, float unit) {
+    /** Pill bars resting on a thin baseline (waveform style), every bar in {@code bars}. */
+    private static void drawWaveform(Canvas c, float[] heights, int w, int h, float unit, Paint bars, Paint baseline) {
+        WaveGeometry g = new WaveGeometry(heights.length, w, h, unit);
+        for (int i = 0; i < heights.length; i++) c.drawRoundRect(g.bar(i, heights[i]), g.barW / 2f, g.barW / 2f, bars);
+        c.drawRoundRect(g.baseline(heights.length), g.baseH / 2f, g.baseH / 2f, baseline);
+    }
+
+    /** Waveform mirrored around a center line (like a DAW clip). */
+    private static void drawMirror(Canvas c, float[] heights, int w, int h, float unit, Paint p) {
+        int n = heights.length;
+        float barW = 2f * unit, pitch = 4f * unit, x0 = (w - (n * pitch - (pitch - barW))) / 2f, cy = h / 2f, maxHalf = h / 2f - unit;
+        for (int i = 0; i < n; i++) {
+            float hh = Math.max(barW / 2f, heights[i] * maxHalf);
+            float x = x0 + i * pitch;
+            c.drawRoundRect(new RectF(x, cy - hh, x + barW, cy + hh), barW / 2f, barW / 2f, p);
+        }
+    }
+
+    /** Dot-matrix columns: each bar drawn as a stack of dots. */
+    private static void drawDots(Canvas c, float[] heights, int w, int h, float unit, Paint p) {
+        DotGeometry g = new DotGeometry(heights.length, w, h, unit);
+        for (int i = 0; i < heights.length; i++) {
+            int k = Math.max(1, Math.round(heights[i] * g.rows));
+            float x = g.x0 + i * g.pitch;
+            for (int j = 0; j < k; j++) c.drawCircle(x, g.bottom - j * g.rowStep, g.dotR, p);
+        }
+    }
+
+    /** The cached unplayed bars of a bar style (waveform, mirror, dots): soft white on transparent. */
+    private static Bitmap renderBarsBase(int style, float[] heights, int w, int h, float unit) {
         Bitmap out = Bitmap.createBitmap(Math.max(1, w), Math.max(1, h), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        WaveGeometry g = new WaveGeometry(heights.length, w, h, unit);
-        p.setColor(0x3DFFFFFF);
-        for (int i = 0; i < heights.length; i++) c.drawRoundRect(g.bar(i, heights[i]), g.barW / 2f, g.barW / 2f, p);
-        p.setColor(0x26FFFFFF);
-        c.drawRoundRect(g.baseline(heights.length), g.baseH / 2f, g.baseH / 2f, p);
+        if (style == WidgetPrefs.SEEK_MIRROR) {
+            p.setColor(0x3DFFFFFF);
+            drawMirror(c, heights, w, h, unit, p);
+        } else if (style == WidgetPrefs.SEEK_DOTS) {
+            p.setColor(0x40FFFFFF);
+            drawDots(c, heights, w, h, unit, p);
+        } else {
+            p.setColor(0x3DFFFFFF);
+            Paint base = new Paint(Paint.ANTI_ALIAS_FLAG);
+            base.setColor(0x26FFFFFF);
+            drawWaveform(c, heights, w, h, unit, p, base);
+        }
         return out;
     }
 
     /**
-     * Copy of the base with bars [0, lit) lit by an accent gradient that brightens toward the playhead, a soft
-     * bloom behind the playhead (when glow is on) and a bright dot riding the baseline.
+     * Played state of a bar style at the exact playhead ({@code frac} of the bar run, in ~1dp steps), not at whole
+     * bars: everything left of the playhead in an accent gradient that brightens toward it, everything right of it
+     * as the unplayed base, crossfaded over a soft {@link #PLAYHEAD_FADE} zone centered on it. So the leading bar
+     * lights up gradually instead of snapping on, and the bloom (and the waveform's baseline dot) glide with it.
      */
-    static Bitmap overlayPlayed(Bitmap base, float[] heights, float unit, int lit, int accent, boolean glow) {
+    private static Bitmap overlayBars(int style, Bitmap base, float[] heights, float unit, float frac, int accent, boolean glow) {
         Bitmap out = base.copy(Bitmap.Config.ARGB_8888, true);
-        if (lit <= 0) return out;
+        if (frac <= 0f) return out;
+        int w = out.getWidth(), h = out.getHeight();
         Canvas c = new Canvas(out);
-        WaveGeometry g = new WaveGeometry(heights.length, base.getWidth(), base.getHeight(), unit);
-        int n = Math.min(lit, heights.length);
-        float end = g.x0 + n * g.pitch - (g.pitch - g.barW);
+        float[] run = barRun(style, heights.length, w, h, unit);
+        float px = run[0] + (run[1] - run[0]) * Math.min(1f, frac);
+        float half = PLAYHEAD_FADE * unit / 2f;
 
-        // Erase the unplayed bars we're about to repaint, so translucent white doesn't muddy the accent.
-        Paint clear = new Paint();
-        clear.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
-        c.drawRect(0, 0, end + 1, base.getHeight(), clear);
+        // Fade the unplayed base out where the played bars take over, so translucent white never muddies the accent.
+        Paint erase = new Paint();
+        erase.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+        erase.setShader(playedShare(px, half));
+        c.drawRect(0, 0, w, h, erase);
 
-        if (glow) {
-            float gy = g.barsBottom - g.maxBar * 0.35f;
-            radial(c, end, gy, 11 * unit, withAlpha(accent, 0x66));
+        if (glow) radial(c, px, run[2], 11 * unit, withAlpha(accent, 0x66));
+
+        // Every bar in the played gradient, then keep only the played share of each pixel.
+        int layer = c.saveLayer(0, 0, w, h, null);
+        Paint played = playedPaint(run[0], px, accent);
+        if (style == WidgetPrefs.SEEK_MIRROR) drawMirror(c, heights, w, h, unit, played);
+        else if (style == WidgetPrefs.SEEK_DOTS) drawDots(c, heights, w, h, unit, played);
+        else drawWaveform(c, heights, w, h, unit, played, played);
+        Paint keep = new Paint();
+        keep.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+        keep.setShader(playedShare(px, half));
+        c.drawRect(0, 0, w, h, keep);
+        c.restoreToCount(layer);
+
+        if (style != WidgetPrefs.SEEK_MIRROR && style != WidgetPrefs.SEEK_DOTS) {
+            // Soft playhead: a faint halo around a small bright core, riding the baseline.
+            WaveGeometry g = new WaveGeometry(heights.length, w, h, unit);
+            float cy = g.baseTop + g.baseH / 2f;
+            radial(c, px, cy, 4.2f * unit, 0x59FFFFFF);
+            Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+            dot.setColor(0xF2FFFFFF);
+            c.drawCircle(px, cy, 1.9f * unit, dot);
         }
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
-        p.setShader(new LinearGradient(g.x0, 0, Math.max(g.x0 + 1, end), 0,
-                new int[]{withAlpha(accent, 0xB3), accent, lighten(accent, 0.55f)}, new float[]{0f, 0.7f, 1f},
-                Shader.TileMode.CLAMP));
-        for (int i = 0; i < n; i++) c.drawRoundRect(g.bar(i, heights[i]), g.barW / 2f, g.barW / 2f, p);
-        c.drawRoundRect(g.baseline(n), g.baseH / 2f, g.baseH / 2f, p);
-
-        Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
-        dot.setColor(0xFFFFFFFF);
-        c.drawCircle(end - g.barW / 2f, g.baseTop + g.baseH / 2f, 2.2f * unit, dot);
         return out;
+    }
+
+    /** Opaque left of the fade zone, clear right of it, linear in between: how much of each pixel shows as played. */
+    private static Shader playedShare(float px, float half) {
+        return new LinearGradient(px - half, 0, px + half, 0, 0xFF000000, 0x00000000, Shader.TileMode.CLAMP);
+    }
+
+    /** Left and right edge of a bar style's run of bars, and the height of its playhead bloom, in px. */
+    private static float[] barRun(int style, int n, int w, int h, float unit) {
+        if (style == WidgetPrefs.SEEK_DOTS) {
+            DotGeometry g = new DotGeometry(n, w, h, unit);
+            return new float[]{g.x0 - g.dotR, g.x0 + (n - 1) * g.pitch + g.dotR, g.bottom - g.rows * g.rowStep * 0.3f};
+        }
+        WaveGeometry g = new WaveGeometry(n, w, h, unit); // the mirror shares the waveform's bar grid
+        float right = g.x0 + n * g.pitch - (g.pitch - g.barW);
+        return new float[]{g.x0, right, style == WidgetPrefs.SEEK_MIRROR ? h / 2f : g.barsBottom - g.maxBar * 0.35f};
+    }
+
+    private static final class DotGeometry {
+        final float pitch, dotR, rowStep, x0, bottom;
+        final int rows;
+
+        DotGeometry(int n, int w, int h, float unit) {
+            pitch = 4f * unit;
+            dotR = 1.05f * unit;
+            rowStep = 3.4f * unit;
+            x0 = (w - (n * pitch - (pitch - 2 * dotR))) / 2f + dotR; // center of the first column
+            bottom = h - dotR - unit;
+            rows = Math.max(1, (int) ((bottom - dotR) / rowStep) + 1);
+        }
     }
 
     private static final class WaveGeometry {
@@ -549,7 +714,7 @@ final class WidgetGraphicsHelper {
         }
     }
 
-    /** Bars to light for this progress: a bar lights as soon as playback reaches it. */
+    /** Steps to show for this progress, rounded up so movement shows as soon as playback reaches a step. */
     static int litBars(float progress, int n) {
         if (progress <= 0f) return 0;
         return Math.min(n, (int) Math.ceil(progress * n));
@@ -593,32 +758,27 @@ final class WidgetGraphicsHelper {
 
     // ================================================================ progress style dispatch
 
-    /** Discrete steps of the progress bar in this style (bars, dot columns, segments, or ~1dp for the line). */
+    /**
+     * Discrete steps of the progress bar in this style: segments for the level meter, otherwise ~1dp of width (the
+     * line, and the bar styles, whose playhead moves smoothly between bars).
+     */
     static int progressSteps(int style, int w, float unit) {
-        switch (style) {
-            case WidgetPrefs.SEEK_LINE: return lineSteps(w, unit);
-            case WidgetPrefs.SEEK_SEGMENTS: return segmentCount(w, unit);
-            default: return barCount(w, unit);
-        }
+        return style == WidgetPrefs.SEEK_SEGMENTS ? segmentCount(w, unit) : lineSteps(w, unit);
     }
 
     static Bitmap renderProgressBase(int style, float[] heights, int w, int h, float unit) {
         switch (style) {
             case WidgetPrefs.SEEK_LINE: return renderLineBase(w, h, unit);
-            case WidgetPrefs.SEEK_MIRROR: return renderMirror(heights, w, h, unit, 0, 0, false, null);
-            case WidgetPrefs.SEEK_DOTS: return renderDots(heights, w, h, unit, 0, 0, false, null);
             case WidgetPrefs.SEEK_SEGMENTS: return renderSegments(w, h, unit, 0, 0, false, null);
-            default: return renderWaveformBase(heights, w, h, unit);
+            default: return renderBarsBase(style, heights, w, h, unit);
         }
     }
 
     static Bitmap overlayProgress(int style, Bitmap base, float[] heights, float unit, int lit, int steps, int accent, boolean glow) {
         switch (style) {
             case WidgetPrefs.SEEK_LINE: return overlayLine(base, unit, lit, steps, accent, glow);
-            case WidgetPrefs.SEEK_MIRROR: return renderMirror(heights, base.getWidth(), base.getHeight(), unit, lit, accent, glow, base);
-            case WidgetPrefs.SEEK_DOTS: return renderDots(heights, base.getWidth(), base.getHeight(), unit, lit, accent, glow, base);
             case WidgetPrefs.SEEK_SEGMENTS: return renderSegments(base.getWidth(), base.getHeight(), unit, lit, accent, glow, base);
-            default: return overlayPlayed(base, heights, unit, lit, accent, glow);
+            default: return overlayBars(style, base, heights, unit, lit / (float) Math.max(1, steps), accent, glow);
         }
     }
 
@@ -639,65 +799,6 @@ final class WidgetGraphicsHelper {
         Paint clear = new Paint();
         clear.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
         c.drawRect(0, 0, end + 1, h, clear);
-    }
-
-    /** Waveform mirrored around a center line (like a DAW clip). Draws the unplayed base when {@code base} is null. */
-    private static Bitmap renderMirror(float[] heights, int w, int h, float unit, int lit, int accent, boolean glow, Bitmap base) {
-        Bitmap out = blankOrCopy(base, w, h);
-        Canvas c = new Canvas(out);
-        int n = heights.length;
-        float barW = 2f * unit, pitch = 4f * unit, x0 = (w - (n * pitch - (pitch - barW))) / 2f, cy = h / 2f, maxHalf = h / 2f - unit;
-        int count;
-        Paint p;
-        if (base == null) {
-            count = n;
-            p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setColor(0x3DFFFFFF);
-        } else {
-            count = Math.min(lit, n);
-            if (count <= 0) return out;
-            float end = x0 + count * pitch - (pitch - barW);
-            clearTo(c, end, h);
-            if (glow) radial(c, end, cy, 12 * unit, withAlpha(accent, 0x66));
-            p = playedPaint(x0, end, accent);
-        }
-        for (int i = 0; i < count; i++) {
-            float hh = Math.max(barW / 2f, heights[i] * maxHalf);
-            float x = x0 + i * pitch;
-            c.drawRoundRect(new RectF(x, cy - hh, x + barW, cy + hh), barW / 2f, barW / 2f, p);
-        }
-        return out;
-    }
-
-    /** Dot-matrix columns: each bar drawn as a stack of dots. */
-    private static Bitmap renderDots(float[] heights, int w, int h, float unit, int lit, int accent, boolean glow, Bitmap base) {
-        Bitmap out = blankOrCopy(base, w, h);
-        Canvas c = new Canvas(out);
-        int n = heights.length;
-        float pitch = 4f * unit, dotR = 1.05f * unit, rowStep = 3.4f * unit;
-        float x0 = (w - (n * pitch - (pitch - 2 * dotR))) / 2f + dotR;
-        float bottom = h - dotR - unit;
-        int rows = Math.max(1, (int) ((bottom - dotR) / rowStep) + 1);
-        int count;
-        Paint p;
-        if (base == null) {
-            count = n;
-            p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setColor(0x40FFFFFF);
-        } else {
-            count = Math.min(lit, n);
-            if (count <= 0) return out;
-            float end = x0 + (count - 1) * pitch + dotR;
-            clearTo(c, end, h);
-            if (glow) radial(c, end, bottom - rows * rowStep * 0.3f, 12 * unit, withAlpha(accent, 0x66));
-            p = playedPaint(x0, end, accent);
-        }
-        for (int i = 0; i < count; i++) {
-            int k = Math.max(1, Math.round(heights[i] * rows));
-            float x = x0 + i * pitch;
-            for (int j = 0; j < k; j++) c.drawCircle(x, bottom - j * rowStep, dotR, p);
-        }
-        return out;
     }
 
     static int segmentCount(int w, float unit) {
@@ -833,9 +934,69 @@ final class WidgetGraphicsHelper {
         return c;
     }
 
-    /** Glyph color that stays legible on an accent-colored disc. */
-    static int glyphOn(int accent) {
-        return luminance(accent) > 0.42f ? 0xFF121417 : 0xFFFFFFFF;
+    /**
+     * The play button's surface color, before its gradient: the accent itself, or for the Glass accent (white
+     * everywhere else) the art's dominant color muted to a soft mid-tone, toned down until a white glyph keeps 3:1
+     * on it. With no art, the slate {@link #DISC_SLATE}.
+     */
+    static int playDiscBase(WidgetPrefs prefs, Ambient a, int accent) {
+        if (!prefs.glassAccent()) return accent | 0xFF000000;
+        if (a == null || a == Ambient.DEFAULT) return DISC_SLATE;
+        float[] hsv = new float[3];
+        Color.colorToHSV(a.dominant | 0xFF000000, hsv);
+        hsv[1] = Math.min(0.24f, hsv[1] * 0.6f);
+        hsv[2] = 0.62f;
+        int c = Color.HSVToColor(hsv);
+        for (int i = 0; i < 12 && discGlyph(c) != 0xFFFFFFFF; i++) {
+            hsv[2] -= 0.03f;
+            c = Color.HSVToColor(hsv);
+        }
+        return c;
+    }
+
+    private static int discTop(int base) {
+        return scaleRgb(base, DISC_TOP);
+    }
+
+    private static int discBottom(int base) {
+        return scaleRgb(base, DISC_BOTTOM);
+    }
+
+    /** Glyph color for a disc of {@code base}, judged on the gradient where it is lightest behind the glyph (its top). */
+    private static int discGlyph(int base) {
+        float t = 0.5f - PLAY_H / 112f; // the triangle's top edge, as a share of the disc's height
+        return glyphOn(blend(discTop(base), discBottom(base), t));
+    }
+
+    /**
+     * Glyph color on a play button surface: white while white keeps at least 3:1 contrast (WCAG's bar for icons),
+     * i.e. on dark and mid-tone surfaces such as album purples and blues and the muted Glass tones; #121417 on bright
+     * ones such as white, amber, mint, sky, rose and lilac, where white would wash out. Whichever is picked holds
+     * 3:1: white fails only above a luminance of 0.30, where #121417 holds over 6:1.
+     */
+    static int glyphOn(int surface) {
+        return 1.05f / (relativeLuminance(surface) + 0.05f) >= 3f ? 0xFFFFFFFF : 0xFF121417;
+    }
+
+    /** Scales RGB by {@code f}, clamped to 0..255; opaque. */
+    private static int scaleRgb(int color, float f) {
+        return Color.rgb(Math.min(255, Math.round(Color.red(color) * f)), Math.min(255, Math.round(Color.green(color) * f)),
+                Math.min(255, Math.round(Color.blue(color) * f)));
+    }
+
+    /** BlurMaskFilter radius for a Gaussian of {@code sigma} px (CSS blur radius = 2 sigma; Skia sigma = 0.577r + 0.5). */
+    private static float blurRadius(float sigma) {
+        return Math.max(1f, (sigma - 0.5f) / 0.57735f);
+    }
+
+    /** WCAG relative luminance (linear light), 0..1. */
+    private static float relativeLuminance(int c) {
+        return 0.2126f * linear(Color.red(c)) + 0.7152f * linear(Color.green(c)) + 0.0722f * linear(Color.blue(c));
+    }
+
+    private static float linear(int channel) {
+        float v = channel / 255f;
+        return v <= 0.04045f ? v / 12.92f : (float) Math.pow((v + 0.055f) / 1.055f, 2.4f);
     }
 
     static int lighten(int color, float f) {

@@ -5,4 +5,8 @@
     <dimen name="art_size">104dp</dimen>
     <dimen name="art_radius">20dp</dimen>
     <dimen name="waveform_height">28dp</dimen>
+    <!-- Classic: clear space above and below the scrubber (WidgetRenderer.Size.SCRUB_GAP mirrors it). -->
+    <dimen name="classic_scrub_gap">14dp</dimen>
+    <!-- Classic: extra side inset of the times row, away from the card's corner curves (Size.TIMES_INSET). -->
+    <dimen name="classic_times_inset">6dp</dimen>
 </resources>

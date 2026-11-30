@@ -33,6 +33,8 @@ final class VisualCache {
     private static final int MAX_ART_ATTEMPTS = 4;
     /** After the quick attempts, keep trying (on later updates) at most this often. */
     private static final long SLOW_RETRY_MS = 60_000;
+    /** Part of every play-disc key: bump when the disc's drawing changes so no older render is ever reused. */
+    private static final int PLAY_DISC_REV = 3;
 
     static final class Track {
         final long key;
@@ -175,8 +177,12 @@ final class VisualCache {
         return b;
     }
 
-    /** Accent color resolved for this track: album (from the art), wallpaper (Material You), or a fixed color. */
+    /**
+     * Accent color resolved for this track: album (from the art), wallpaper (Material You), or a fixed color. Glass
+     * resolves to white (progress, heart, status); its play button takes a muted tone of the art instead.
+     */
     static synchronized int accent(Context ctx, PlayerState.Snapshot s, WidgetPrefs prefs) {
+        if (prefs.accent == WidgetPrefs.ACCENT_GLASS) return WidgetPrefs.ACCENT_WHITE;
         if (prefs.accent == WidgetPrefs.ACCENT_ALBUM) return WidgetGraphicsHelper.albumAccent(track(ctx, s).ambient);
         if (prefs.accent == WidgetPrefs.ACCENT_WALLPAPER) {
             if (Build.VERSION.SDK_INT >= 31) {
@@ -190,12 +196,13 @@ final class VisualCache {
         return prefs.accent;
     }
 
-    static synchronized Bitmap playDisc(Context ctx, int sizePx, int accent, boolean playing) {
-        String k = sizePx + "|" + accent + "|" + playing;
+    /** Play/pause button on a {@code base} surface (see {@link WidgetGraphicsHelper#playDiscBase}). */
+    static synchronized Bitmap playDisc(Context ctx, int sizePx, int base, boolean playing) {
+        String k = "disc" + PLAY_DISC_REV + "|" + sizePx + "|" + base + "|" + playing;
         Bitmap b = sPlayDiscs.get(k);
         if (b == null) {
             if (sPlayDiscs.size() > 8) sPlayDiscs.clear();
-            b = WidgetGraphicsHelper.renderPlayDisc(ctx, sizePx, accent, playing);
+            b = WidgetGraphicsHelper.renderPlayDisc(ctx, sizePx, base, playing);
             sPlayDiscs.put(k, b);
         }
         return b;

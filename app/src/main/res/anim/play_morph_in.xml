@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Play / pause, incoming shape (circle when paused, squircle when playing): 300ms on the spring curve. It turns
+     opaque within the first 150ms and settles up from 94%, so the outline reads as morphing into place. The two
+     slots overlap in a fixed z-order, so the outgoing one holds until this one is nearly opaque (play_morph_out):
+     the button never dips see-through mid-change. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shareInterpolator="false">
+    <alpha
+        android:duration="150"
+        android:fromAlpha="0"
+        android:interpolator="@interpolator/morph_spring"
+        android:toAlpha="1" />
+    <scale
+        android:duration="300"
+        android:fromXScale="0.94"
+        android:fromYScale="0.94"
+        android:interpolator="@interpolator/morph_spring"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:toXScale="1"
+        android:toYScale="1" />
+</set>

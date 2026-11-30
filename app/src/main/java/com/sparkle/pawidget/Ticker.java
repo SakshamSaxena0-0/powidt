@@ -11,7 +11,7 @@ import android.os.SystemClock;
 
 /**
  * Advances the waveform once a second while Poweramp plays and the screen is on (a new bitmap is only sent when
- * another bar lights up).
+ * the playhead has moved at least one ~1dp step; the bar styles light up smoothly between bars).
  * The loop only lives as long as this process does: with notification access granted (LiveProgressService) that is
  * permanent; without it, an inexact fallback alarm nudges the bar every 30 s or so.
  */

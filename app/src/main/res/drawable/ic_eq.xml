@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Equalizer: three sliders. -->
+<!-- Equalizer: three slider rails broken around ring knobs, every line the same 1.8dp weight (2.16 viewport units in
+     the 20dp glyph box) with round caps. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="20dp"
     android:height="20dp"
@@ -7,11 +8,16 @@
     android:viewportHeight="24">
     <path
         android:fillColor="#00000000"
-        android:pathData="M6,4V20M12,4V20M18,4V20"
-        android:strokeWidth="1.6"
-        android:strokeColor="#99FFFFFF"
-        android:strokeLineCap="round" />
+        android:pathData="M6,4V12.3M6,16.7V20M12,4V6.3M12,10.7V20M18,4V10.8M18,15.2V20"
+        android:strokeWidth="2.16"
+        android:strokeColor="#E6FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M6,14.5m-2.4,0a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0M12,8m-2.4,0a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0M18,12.5m-2.4,0a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0" />
+        android:fillColor="#00000000"
+        android:pathData="M6,14.5m-2.2,0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0M12,8.5m-2.2,0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0M18,13m-2.2,0a2.2,2.2 0,1 1,4.4 0a2.2,2.2 0,1 1,-4.4 0"
+        android:strokeWidth="2.16"
+        android:strokeColor="#E6FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

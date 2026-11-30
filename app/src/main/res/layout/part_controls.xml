@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Full-width transport: side buttons (shuffle/repeat or -10/+10 s), previous, play (lit disc bitmap), next. -->
+<!-- Full-width transport: side buttons (shuffle/repeat or -10/+10 s), previous, play (disc bitmap), next.
+     Icon buttons are 40dp-wide tap boxes with round ripples; side padding keeps glyphs at 22 / 26dp. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/controls"
     android:layout_width="match_parent"
@@ -9,47 +10,85 @@
         <FrameLayout android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="0.5" />
         <ImageView
             android:id="@+id/btn_left"
-            android:layout_width="28dp"
+            android:layout_width="40dp"
             android:layout_height="match_parent"
             android:contentDescription="@string/cd_shuffle_off"
-            android:padding="3dp"
+            android:background="@drawable/btn_ripple_40"
+            android:paddingStart="9dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="9dp"
+            android:paddingBottom="3dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_shuffle" />
         <FrameLayout android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
         <ImageView
             android:id="@+id/btn_prev"
-            android:layout_width="32dp"
+            android:layout_width="40dp"
             android:layout_height="match_parent"
             android:contentDescription="@string/cd_prev"
-            android:padding="3dp"
+            android:background="@drawable/btn_ripple_40"
+            android:paddingStart="7dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="7dp"
+            android:paddingBottom="3dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_prev" />
         <FrameLayout android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
-        <ImageView
+        <!-- Play / pause: two slots, so a state change morphs circle <-> squircle (300ms spring crossfade,
+             play_morph_in/out) instead of swapping in one frame; play_press squeezes it on touch. -->
+        <ViewFlipper
             android:id="@+id/btn_play"
             android:layout_width="56dp"
             android:layout_height="56dp"
+            android:animateFirstView="false"
             android:contentDescription="@string/cd_play"
-            android:padding="16dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_play"
-            android:background="@drawable/play_disc" />
+            android:inAnimation="@anim/play_morph_in"
+            android:outAnimation="@anim/play_morph_out"
+            android:stateListAnimator="@animator/play_press">
+            <ImageView
+                android:id="@+id/play_a"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/play_disc"
+                android:importantForAccessibility="no"
+                android:padding="16dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_play" />
+
+            <ImageView
+                android:id="@+id/play_b"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/play_disc"
+                android:importantForAccessibility="no"
+                android:padding="16dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_play" />
+        </ViewFlipper>
         <FrameLayout android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
         <ImageView
             android:id="@+id/btn_next"
-            android:layout_width="32dp"
+            android:layout_width="40dp"
             android:layout_height="match_parent"
             android:contentDescription="@string/cd_next"
-            android:padding="3dp"
+            android:background="@drawable/btn_ripple_40"
+            android:paddingStart="7dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="7dp"
+            android:paddingBottom="3dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_next" />
         <FrameLayout android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
         <ImageView
             android:id="@+id/btn_right"
-            android:layout_width="28dp"
+            android:layout_width="40dp"
             android:layout_height="match_parent"
             android:contentDescription="@string/cd_repeat_off"
-            android:padding="3dp"
+            android:background="@drawable/btn_ripple_40"
+            android:paddingStart="9dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="9dp"
+            android:paddingBottom="3dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_repeat" />
         <FrameLayout android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="0.5" />

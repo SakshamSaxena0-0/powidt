@@ -62,6 +62,7 @@
     <string name="art_square">Square</string>
     <string name="opt_accent">Accent color</string>
     <string name="opt_accent_hint">Colors the play button, the played part of the progress bar and the like heart.</string>
+    <string name="accent_glass">Glass</string>
     <string name="accent_album">Album</string>
     <string name="opt_progress">Progress bar</string>
     <string name="seek_wave">Waveform</string>

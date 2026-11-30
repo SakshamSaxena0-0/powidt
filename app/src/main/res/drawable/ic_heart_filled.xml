@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Rated / liked: solid white heart. -->
+<!-- Liked (rating 2-5): the same heart, solid. Filled and stroked with the outline's width so both states have the
+     same outer edge; the widget tints it white (Glass) or the accent color. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="20dp"
     android:height="20dp"
@@ -7,8 +8,9 @@
     android:viewportHeight="24">
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M12,19.8C11.65,19.8 11.3,19.68 11.02,19.45C7.4,16.5 3.8,13.4 3.8,9.6C3.8,7.05 5.8,5.05 8.3,5.05C9.8,5.05 11.15,5.75 12,6.95C12.85,5.75 14.2,5.05 15.7,5.05C18.2,5.05 20.2,7.05 20.2,9.6C20.2,13.4 16.6,16.5 12.98,19.45C12.7,19.68 12.35,19.8 12,19.8Z"
-        android:strokeWidth="1.6"
+        android:pathData="M12,20.25C9.1,17.95 3.25,13.85 3.25,8.95C3.25,6.15 5.3,4.25 7.75,4.25C9.6,4.25 11.1,5.3 12,6.85C12.9,5.3 14.4,4.25 16.25,4.25C18.7,4.25 20.75,6.15 20.75,8.95C20.75,13.85 14.9,17.95 12,20.25Z"
+        android:strokeWidth="2.16"
         android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
         android:strokeLineJoin="round" />
 </vector>

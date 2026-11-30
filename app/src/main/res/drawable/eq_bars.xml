@@ -1,33 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- "Now playing" equalizer: three bars bouncing at different rates. Tinted with the accent; only while playing. -->
+<!-- "Now playing" equalizer: three calm, gently pulsing bars. Each bar is a round-capped stroke drawn up from the
+     bottom; its length breathes through trimPathEnd (so the caps stay round and the width never changes, unlike a
+     scaleY squash), on slow 820-940ms ease-in-out sweeps that never line up. Tinted with the accent; only while
+     playing. -->
 <animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt">
     <aapt:attr name="android:drawable">
         <vector android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-            <group android:name="bar0" android:pivotY="20">
-                <path android:fillColor="#FFFFFFFF" android:pathData="M5,5.5 a1.75,1.75 0,0 1,3.5 0 V18.5 a1.75,1.75 0,0 1,-3.5 0 Z" />
-            </group>
-            <group android:name="bar1" android:pivotY="20">
-                <path android:fillColor="#FFFFFFFF" android:pathData="M10.25,5.5 a1.75,1.75 0,0 1,3.5 0 V18.5 a1.75,1.75 0,0 1,-3.5 0 Z" />
-            </group>
-            <group android:name="bar2" android:pivotY="20">
-                <path android:fillColor="#FFFFFFFF" android:pathData="M15.5,5.5 a1.75,1.75 0,0 1,3.5 0 V18.5 a1.75,1.75 0,0 1,-3.5 0 Z" />
-            </group>
+            <path android:name="bar0" android:fillColor="#00000000" android:pathData="M6.75,18.5V5.5" android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" android:strokeWidth="3.5" android:trimPathEnd="0.6" />
+            <path android:name="bar1" android:fillColor="#00000000" android:pathData="M12,18.5V5.5" android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" android:strokeWidth="3.5" android:trimPathEnd="0.9" />
+            <path android:name="bar2" android:fillColor="#00000000" android:pathData="M17.25,18.5V5.5" android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" android:strokeWidth="3.5" android:trimPathEnd="0.45" />
         </vector>
     </aapt:attr>
     <target android:name="bar0">
         <aapt:attr name="android:animation">
-            <objectAnimator android:duration="430" android:interpolator="@android:interpolator/fast_out_slow_in" android:propertyName="scaleY" android:repeatCount="infinite" android:repeatMode="reverse" android:startOffset="0" android:valueFrom="0.22" android:valueTo="1" android:valueType="floatType" />
+            <objectAnimator android:duration="820" android:interpolator="@android:interpolator/accelerate_decelerate" android:propertyName="trimPathEnd" android:repeatCount="infinite" android:repeatMode="reverse" android:startOffset="0" android:valueFrom="0.28" android:valueTo="1" android:valueType="floatType" />
         </aapt:attr>
     </target>
     <target android:name="bar1">
         <aapt:attr name="android:animation">
-            <objectAnimator android:duration="560" android:interpolator="@android:interpolator/fast_out_slow_in" android:propertyName="scaleY" android:repeatCount="infinite" android:repeatMode="reverse" android:startOffset="120" android:valueFrom="0.22" android:valueTo="1" android:valueType="floatType" />
+            <objectAnimator android:duration="940" android:interpolator="@android:interpolator/accelerate_decelerate" android:propertyName="trimPathEnd" android:repeatCount="infinite" android:repeatMode="reverse" android:startOffset="180" android:valueFrom="0.28" android:valueTo="1" android:valueType="floatType" />
         </aapt:attr>
     </target>
     <target android:name="bar2">
         <aapt:attr name="android:animation">
-            <objectAnimator android:duration="490" android:interpolator="@android:interpolator/fast_out_slow_in" android:propertyName="scaleY" android:repeatCount="infinite" android:repeatMode="reverse" android:startOffset="60" android:valueFrom="0.22" android:valueTo="1" android:valueType="floatType" />
+            <objectAnimator android:duration="880" android:interpolator="@android:interpolator/accelerate_decelerate" android:propertyName="trimPathEnd" android:repeatCount="infinite" android:repeatMode="reverse" android:startOffset="90" android:valueFrom="0.28" android:valueTo="1" android:valueType="floatType" />
         </aapt:attr>
     </target>
 </animated-vector>

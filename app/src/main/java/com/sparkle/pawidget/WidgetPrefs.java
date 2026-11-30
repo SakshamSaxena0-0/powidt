@@ -23,10 +23,13 @@ final class WidgetPrefs {
     static final int LAYOUT_AUTO = 0, LAYOUT_CLASSIC = 1, LAYOUT_COMPACT = 2, LAYOUT_HERO = 3, LAYOUT_STUDIO = 4;
     static final int FONT_CLASSIC = 0, FONT_CONDENSED = 1, FONT_EDITORIAL = 2, FONT_MONO = 3;
     static final int SIDE_SHUFFLE_REPEAT = 0, SIDE_SKIP10 = 1, SIDE_NONE = 2;
-    /** Accent sentinels: take the color from the album art / the Material You wallpaper palette. */
-    static final int ACCENT_ALBUM = 0, ACCENT_WALLPAPER = 1;
+    /**
+     * Accent sentinels: take the color from the album art / the Material You wallpaper palette, or Glass: a frosted
+     * play disc with white everywhere else. Every other value is a fixed color (opaque, so never 0..2).
+     */
+    static final int ACCENT_ALBUM = 0, ACCENT_WALLPAPER = 1, ACCENT_GLASS = 2;
     static final int ACCENT_WHITE = 0xFFFFFFFF;
-    static final int[] ACCENT_PRESETS = {ACCENT_ALBUM, ACCENT_WALLPAPER, ACCENT_WHITE,
+    static final int[] ACCENT_PRESETS = {ACCENT_GLASS, ACCENT_ALBUM, ACCENT_WALLPAPER, ACCENT_WHITE,
             0xFF8EC5FF, 0xFF7FE0C2, 0xFFFF8FB1, 0xFFFFC46B, 0xFFC3A6FF};
 
     static final int SIZE_MIN = 80, SIZE_MAX = 130;
@@ -39,7 +42,7 @@ final class WidgetPrefs {
     int tintStrength = 30; // album color strength (glass) / blurred-art brightness (immersive), 0..60
     int cornerDp = 30;
     int artShape = ART_ROUNDED;
-    int accent = ACCENT_ALBUM;
+    int accent = ACCENT_GLASS;
     int seekStyle = SEEK_WAVEFORM;
     int sideButtons = SIDE_SHUFFLE_REPEAT;
     boolean showStatus = true;
@@ -176,6 +179,15 @@ final class WidgetPrefs {
                 + "/" + accent + "/" + fxEdge + fxGrain + fxGlow;
     }
 
+    /** A color the user picked (white, sky, mint...), as opposed to Glass or a color taken from the art/wallpaper. */
+    boolean fixedAccent() {
+        return accent != ACCENT_ALBUM && accent != ACCENT_WALLPAPER && accent != ACCENT_GLASS;
+    }
+
+    boolean glassAccent() {
+        return accent == ACCENT_GLASS;
+    }
+
     boolean shuffleRepeat() {
         return sideButtons == SIDE_SHUFFLE_REPEAT;
     }
@@ -237,7 +249,8 @@ final class WidgetPrefs {
         tintStrength = p.getInt("tintStrength", tintStrength);
         cornerDp = p.getInt("cornerDp", cornerDp);
         artShape = p.getInt("artShape", artShape);
-        accent = p.getInt("accent", accent);
+        // A style saved before Glass existed had Album as its default accent: keep it, Glass is for new styles.
+        accent = p.getInt("accent", p.contains("version") ? ACCENT_ALBUM : accent);
         seekStyle = p.getInt("seekStyle", seekStyle);
         sideButtons = p.getInt("sideButtons",
                 p.getBoolean("showShuffleRepeat", true) ? SIDE_SHUFFLE_REPEAT : SIDE_NONE); // v2 boolean -> v3 choice

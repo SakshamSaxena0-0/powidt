@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Play / pause press: squeezes to 93% and dims to 92% on touch down, springs back on release. The launcher runs
+     it from the button's pressed state, so it needs no update from the app. Alpha stands in for CSS
+     brightness(0.92): the card behind the button is near-black, so the two come out the same. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <set>
+            <objectAnimator
+                android:duration="110"
+                android:interpolator="@interpolator/morph_spring"
+                android:propertyName="scaleX"
+                android:valueTo="0.93"
+                android:valueType="floatType" />
+            <objectAnimator
+                android:duration="110"
+                android:interpolator="@interpolator/morph_spring"
+                android:propertyName="scaleY"
+                android:valueTo="0.93"
+                android:valueType="floatType" />
+            <objectAnimator
+                android:duration="110"
+                android:interpolator="@interpolator/morph_spring"
+                android:propertyName="alpha"
+                android:valueTo="0.92"
+                android:valueType="floatType" />
+        </set>
+    </item>
+    <item>
+        <set>
+            <objectAnimator
+                android:duration="300"
+                android:interpolator="@interpolator/morph_spring"
+                android:propertyName="scaleX"
+                android:valueTo="1"
+                android:valueType="floatType" />
+            <objectAnimator
+                android:duration="300"
+                android:interpolator="@interpolator/morph_spring"
+                android:propertyName="scaleY"
+                android:valueTo="1"
+                android:valueType="floatType" />
+            <objectAnimator
+                android:duration="300"
+                android:interpolator="@interpolator/morph_spring"
+                android:propertyName="alpha"
+                android:valueTo="1"
+                android:valueType="floatType" />
+        </set>
+    </item>
+</selector>

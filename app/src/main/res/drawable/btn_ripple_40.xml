@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Press feedback for icon buttons: a soft white ripple clipped to a 40dp circle centered in the button, so no
+     rectangular box ever shows. WidgetRenderer.rippleFor picks the size that fits the button. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#2EFFFFFF"
+    android:radius="20dp">
+    <item
+        android:id="@android:id/mask"
+        android:width="40dp"
+        android:height="40dp"
+        android:gravity="center">
+        <shape android:shape="oval">
+            <solid android:color="#FFFFFFFF" />
+        </shape>
+    </item>
+</ripple>

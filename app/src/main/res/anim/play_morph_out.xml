@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Play / pause, outgoing shape: holds for 100ms while the new one comes in (play_morph_in), then fades and eases
+     down to 94% on the spring curve, ending with it at 300ms. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@interpolator/morph_spring"
+    android:shareInterpolator="true">
+    <alpha
+        android:duration="200"
+        android:fromAlpha="1"
+        android:startOffset="100"
+        android:toAlpha="0" />
+    <scale
+        android:duration="200"
+        android:fromXScale="1"
+        android:fromYScale="1"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:startOffset="100"
+        android:toXScale="0.94"
+        android:toYScale="0.94" />
+</set>
